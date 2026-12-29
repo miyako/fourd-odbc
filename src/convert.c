@@ -752,7 +752,7 @@ static SQLRETURN read_c_value(Stmt *s, SQLSMALLINT c_type, const DescRec *rec, c
 			bytes = length == SQL_NTS ? strlen(data) : (size_t)length;
 			*owned = utf8_from_ansi(data, bytes, &n, &bad);
 			if (bad) {
-				return diag_add(&s->head, "22018", 0, "A text parameter is not valid UTF-8; bind binary data as SQL_C_BINARY");
+				return diag_add(&s->head, "22018", 0, "A text parameter is not valid UTF-8 (on Windows: ANSI) text; bind binary data as SQL_C_BINARY");
 			}
 			break;
 		case SQL_C_WCHAR:
