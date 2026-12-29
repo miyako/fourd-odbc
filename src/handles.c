@@ -175,7 +175,7 @@ SQLRETURN diag_add(Head *head, const char *sqlstate, SQLINTEGER native, const ch
 	rec->row = SQL_NO_ROW_NUMBER;
 	rec->column = SQL_NO_COLUMN_NUMBER;
 	rec->message = xcalloc(strlen(text) + 32, 1);
-	sprintf(rec->message, "[fourd-odbc]%s%s", text[0] == '[' ? "" : " ", text);
+	snprintf(rec->message, strlen(text) + 32, "[fourd-odbc]%s%s", text[0] == '[' ? "" : " ", text);
 	return warning ? SQL_SUCCESS_WITH_INFO : SQL_ERROR;
 }
 
