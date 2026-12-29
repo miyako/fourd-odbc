@@ -64,7 +64,13 @@ jobs:
           set -euo pipefail
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" -q install pyodbc==5.5.0
-          sudo apt-get -qq install -y r-cran-odbc >/dev/null
+          if [ "$ARCH" = x86_64 ]; then # there are no binary packages for the other
+            sudo apt-get -qq install -y r-base-core >/dev/null
+            mkdir "$RUNNER_TEMP/r"
+            export R_LIBS_USER=$RUNNER_TEMP/r
+            Rscript -e 'options(HTTPUserAgent = sprintf("R/%s R (%s)", getRversion(), paste(getRversion(), R.version$platform, R.version$arch, R.version$os)))' \
+              -e 'install.packages("odbc", lib = Sys.getenv("R_LIBS_USER"), repos = "https://packagemanager.posit.co/cran/__linux__/noble/2026-12-15", quiet = TRUE, Ncpus = 4)'
+          fi
           play=dist/linux-$ARCH/play
           for kind in tar deb; do
             if [ $kind = tar ]; then
@@ -80,7 +86,9 @@ jobs:
             $play tests/recordings/iusql.txt tests/clients/isql.sh iusql
             FOURD_ODBC_DRIVER=/usr/lib/fourd-odbc/libfourdodbc.so \
               $play tests/recordings/pyodbc.txt "$RUNNER_TEMP/venv/bin/python" tests/clients/test_pyodbc.py
-            $play tests/recordings/r.txt Rscript tests/clients/test_odbc.R
+            if [ "$ARCH" = x86_64 ]; then
+              $play tests/recordings/r.txt Rscript tests/clients/test_odbc.R
+            fi
             if [ $kind = tar ]; then
               sudo "$RUNNER_TEMP/tar/install.sh" remove
             else
