@@ -106,7 +106,7 @@ Accepted when: section 9 passes on all five platforms; `pyodbc` reads and writes
 
 ## A.1 Foundation
 
-- Built on [SQLlib_4D](https://github.com/miyako/SQLlib_4D) (`lib4d_sql`, C, multi-licensed, used under BSD), as a git submodule at `third_party/SQLlib_4D`, pinned to a release tag. Start with **v2.0.1** if it has been released, otherwise v2.0.0 and move up when it is. Nothing in the submodule is edited here; defects go upstream.
+- Built on [SQLlib_4D](https://github.com/miyako/SQLlib_4D) (`lib4d_sql`, C, multi-licensed, used under BSD), as a git submodule at `third_party/SQLlib_4D`, pinned to a release tag. Now **v2.0.1**. Nothing in the submodule is edited here; defects go upstream.
 - `FOURD_OPTIONS` (host, TLS, page size, protocol version) and the public `FOURD_API` functions in `lib4d_sql/fourd.h` are the only interface used, wherever that is enough. Where it is not, isolate the use of internals in one file and list it in the README's developer section.
 - The library is linked statically into the binary. Only the entry points the host needs are exported (macOS `-exported_symbol`, Linux version script, Windows `.def`), so that names never clash with other modules in the process.
 - A connection is not thread safe. The binding serialises calls on one connection, and never holds a runtime-wide lock (GIL and the like) while waiting for the network.
@@ -141,7 +141,7 @@ From PDO_4D (tested against 4D 21.2) and tabularis-4d. Confirm each point agains
 - One statement per request. No generated-key retrieval: there is no equivalent of last insert id.
 - `COUNT(*)` can be NULL instead of 0 when nothing matches.
 - Transactions: `START TRANSACTION`, `COMMIT TRANSACTION`, `ROLLBACK TRANSACTION`; they nest. Isolation is read committed and cannot be chosen. DDL is not rolled back.
-- **A statement that fails ends the innermost transaction without a word.** What follows is committed at once, and a later `ROLLBACK` does nothing. An error in the data of a row (1113) does not end it. A lost connection rolls back.
+- **A statement that fails ends the innermost transaction without a word.** What follows is committed at once, and a later `ROLLBACK` does nothing. An error in the data of a row (1113) does not end it, so the driver has to roll its own nested transaction back then. A lost connection rolls back.
 - A server has one database; there is no `USE`.
 - Rolling back the first record a table ever had leaves the table unreadable (4D 21.2; a server error, 1220).
 - A `UNIQUE` column in a table without a primary key rejects every insert with 1248; `PRIMARY KEY` works.
@@ -149,7 +149,7 @@ From PDO_4D (tested against 4D 21.2) and tabularis-4d. Confirm each point agains
 - Not parsed: `UNION`, `TOP`, `SELECT` without `FROM`, `T.*`, `NATURAL JOIN`, `!=`, `||`, `+` on text, `ORDER BY` an alias or expression, `SELECT NULL`, `{fn}`, `{t}`, `{escape}`, `SAVEPOINT`.
 - `CREATE TABLE` knows `INT`, `INT16`, `SMALLINT`, `INT32`, `INT64`, `BIT`, `BOOLEAN`, `REAL`, `FLOAT`, `NUMERIC` (stored as INT64), `TIMESTAMP` (a Date), `INTERVAL` and `DURATION` (a Time), `VARCHAR(n)`, `TEXT`, `CLOB`, `BLOB`, `PICTURE`, `UUID`; not `INTEGER`, `BIGINT`, `DECIMAL`, `CHAR(n)`, `DATE`, `TIME`, `OBJECT`. A foreign key needs `CONSTRAINT name FOREIGN KEY (…) REFERENCES t (…)`.
 - An empty Text or BLOB is stored as NULL, an empty Alpha is not.
-- An expression that fails in a row after the first page crashes the 4D 21.2 server (found by fourd-dotnet). In the first page it is reported as an error; library 2.0.0 then loses the connection, 2.0.1 does not.
+- An expression that fails in a row after the first page crashes the 4D 21.2 server (found by fourd-dotnet). In the first page it is reported as an error; the connection stays usable (library 2.0.0 lost it).
 
 **Values**
 

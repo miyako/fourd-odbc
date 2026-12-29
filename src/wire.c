@@ -171,6 +171,11 @@ int wire_last_error(Dbc *dbc)
 	return dbc->server ? fourd_errno(dbc->server) : -1;
 }
 
+bool wire_row_failed(Dbc *dbc)
+{
+	return wire_is_connected(dbc) && strncmp(dbc->server->error_string, "4D SQL server failed to send row", 32) == 0;
+}
+
 bool wire_is_connected(Dbc *dbc)
 {
 	return dbc->server && dbc->server->connected;
@@ -320,9 +325,6 @@ SQLRETURN wire_connect(Dbc *dbc)
 	}
 	options->tls_cert_file = none_if_empty(settings->ssl_cert);
 	options->tls_key_file = none_if_empty(settings->ssl_key);
-	if (options->tls_cert_file && !options->tls_key_file) {
-		options->tls_key_file = options->tls_cert_file;
-	}
 	options->tls_hostname = none_if_empty(settings->ssl_hostname);
 	internal->port = settings->port;
 	internal->host = strdup(settings->server);

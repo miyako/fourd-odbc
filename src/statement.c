@@ -282,7 +282,8 @@ static FOURD_RESULT *execute_in_transaction(Stmt *s, Head *errors, const char *s
 		if (!first_word_is(sql, "SELECT") || contains_word(sql, "FOR")) {
 			dbc->has_changes = true;
 		}
-	} else if (!dbc->was_sent) {
+	} else if (!dbc->was_sent || wire_row_failed(dbc)) {
+		/* 4D has not ended the transaction. */
 		if (nested) {
 			control(dbc, errors, "ROLLBACK TRANSACTION");
 		}

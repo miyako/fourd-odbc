@@ -319,6 +319,7 @@ int wire_next_row(Dbc *dbc, Head *head, FOURD_RESULT *result);
 void wire_free_result(Dbc *dbc, FOURD_RESULT *result);
 void wire_set_read_timeout(Dbc *dbc);
 int wire_last_error(Dbc *dbc);
+bool wire_row_failed(Dbc *dbc); /* the last error is in the data; 4D's transaction goes on */
 
 /* ---- connect.c ---- */
 void settings_free(Settings *settings);
