@@ -306,13 +306,43 @@ SQLRETURN disconnect(Dbc *dbc)
 	columns_free(dbc->columns);
 	dbc->columns = NULL;
 	dbc->in_transaction = dbc->has_changes = dbc->transaction_failed = false;
+	dbc->unsettled = 0;
 	return SQL_SUCCESS;
+}
+
+/* Ends the transaction and all that may still be open in it. 4D takes a COMMIT
+ * or ROLLBACK too many without complaint, and it has no effect. */
+bool settle_transactions(Dbc *dbc, Head *head, bool commit)
+{
+	for (;;) {
+		FOURD_RESULT *result = wire_execute(dbc, head, commit ? "COMMIT TRANSACTION" : "ROLLBACK TRANSACTION", NULL, 0);
+
+		if (!result) {
+			return false;
+		}
+		wire_free_result(dbc, result);
+		if (!dbc->unsettled) {
+			break;
+		}
+		dbc->unsettled--;
+	}
+	dbc->in_transaction = dbc->has_changes = false;
+	return true;
+}
+
+/* After an error outside a nested transaction: 4D's is over, or it is ended now. */
+void abandon_transaction(Dbc *dbc, Head *head)
+{
+	bool changes = dbc->has_changes;
+	int code = wire_last_error(dbc);
+
+	settle_transactions(dbc, head, false);
+	dbc->transaction_failed = changes && wire_is_connected(dbc);
+	dbc->server->error_code = code; /* the one that counts */
 }
 
 SQLRETURN end_transaction(Dbc *dbc, SQLSMALLINT completion)
 {
-	FOURD_RESULT *result;
-
 	if (completion != SQL_COMMIT && completion != SQL_ROLLBACK) {
 		return diag_add(&dbc->head, "HY012", 0, "Invalid transaction operation");
 	}
@@ -322,7 +352,7 @@ SQLRETURN end_transaction(Dbc *dbc, SQLSMALLINT completion)
 	if (dbc->transaction_failed) {
 		dbc->transaction_failed = false;
 		return completion == SQL_ROLLBACK ? SQL_SUCCESS : diag_add(&dbc->head, "25S03", 0,
-			"A statement failed, and 4D rolled the whole transaction back");
+			"A statement failed, and the whole transaction was rolled back");
 	}
 	if (!dbc->in_transaction) {
 		/* Nothing was done since the last one, or it went with the connection. */
@@ -331,13 +361,7 @@ SQLRETURN end_transaction(Dbc *dbc, SQLSMALLINT completion)
 		}
 		return SQL_SUCCESS;
 	}
-	result = wire_execute(dbc, &dbc->head, completion == SQL_COMMIT ? "COMMIT TRANSACTION" : "ROLLBACK TRANSACTION", NULL, 0);
-	if (!result) {
-		return SQL_ERROR;
-	}
-	wire_free_result(dbc, result);
-	dbc->in_transaction = dbc->has_changes = false;
-	return SQL_SUCCESS;
+	return settle_transactions(dbc, &dbc->head, completion == SQL_COMMIT) ? SQL_SUCCESS : SQL_ERROR;
 }
 
 /* ------------------------------------------------------------------------ */

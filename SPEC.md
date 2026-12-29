@@ -75,7 +75,7 @@ BI programs wrap queries as `SELECT * FROM (query) t`, which 4D cannot parse. `S
 
 `SQLPrepare` cannot get metadata from 4D before execution. `SQLNumResultCols` and `SQLDescribeCol` between prepare and execute run the statement once with `LIMIT 0` if it is a plain SELECT without parameters; otherwise they return `HY010`. `LIMIT 0` returns full metadata (verified), except after `FOR UPDATE`.
 
-Auto-commit is on by default. Off: a transaction starts with the first statement; `SQLEndTran` ends it. As a failed statement ends 4D's transaction silently (A.3), each statement runs in a nested transaction when there is something to lose. `StatementRollback=0` saves the two round trips; then a failed statement makes everything but `SQLEndTran` fail with `25S03`, and so does a commit. `SQL_TXN_ISOLATION_OPTION` lists what 4D does and nothing more.
+Auto-commit is on by default. Off: a transaction starts with the first statement; `SQLEndTran` ends it. As a failed statement may end 4D's transaction silently (A.3), each statement runs in a nested transaction when there is something to lose. `StatementRollback=0` saves the two round trips; then the driver rolls everything back after any failed statement, and everything but `SQLEndTran` fails with `25S03`, and so does a commit. `SQL_TXN_ISOLATION_OPTION` lists what 4D does and nothing more.
 
 ## 7. Catalogue
 
@@ -141,7 +141,7 @@ From PDO_4D (tested against 4D 21.2) and tabularis-4d. Confirm each point agains
 - One statement per request. No generated-key retrieval: there is no equivalent of last insert id.
 - `COUNT(*)` can be NULL instead of 0 when nothing matches.
 - Transactions: `START TRANSACTION`, `COMMIT TRANSACTION`, `ROLLBACK TRANSACTION`; they nest. Isolation is read committed and cannot be chosen. DDL is not rolled back.
-- **A statement that fails ends the innermost transaction without a word.** What follows is committed at once, and a later `ROLLBACK` does nothing. An error in the data of a row (1113) does not end it, so the driver has to roll its own nested transaction back then. A lost connection rolls back.
+- **A statement that fails can end the innermost transaction without a word, or leave it open.** If it ended, what follows is committed at once and a later `ROLLBACK` does nothing. Measured on 21.2 with nested transactions: it stays open after 1301 (syntax, unknown function), 1110, 1058 and an error in a row; it is ended after 1101, 1102, 1108, 1132, 1136, 1193, 1204, 1205, 1248 and after 1113 in a `WHERE` or `UPDATE`. The number does not decide it (1113 does both) and there is no way to ask, so **never guess**: a `COMMIT` or `ROLLBACK` too many is harmless, one too few leaves the outer transaction open and its rows are lost (or stored after a rollback). The driver counts each failed statement's nested transaction and sends that many more at the end; after an error outside a nested one it sends `ROLLBACK` at once. A lost connection rolls back.
 - A server has one database; there is no `USE`.
 - Rolling back the first record a table ever had leaves the table unreadable (4D 21.2; a server error, 1220).
 - A `UNIQUE` column in a table without a primary key rejects every insert with 1248; `PRIMARY KEY` works.

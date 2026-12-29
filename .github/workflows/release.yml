@@ -7,6 +7,10 @@ on:
         description: Version to release, as in src/version.h
         required: true
         type: string
+      publish:
+        description: Publish the release; otherwise the signed files are only kept with the run
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -169,7 +173,13 @@ jobs:
           sha256sum -- * >SHA256SUMS
           cd ..
           awk -v heading="## $VERSION" '$0 == heading {on = 1; next} /^## / {on = 0} on' CHANGELOG.md >notes.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: release
+          if-no-files-found: error
       - name: Publish
+        if: inputs.publish
         env:
           VERSION: ${{ inputs.version }}
           GH_TOKEN: ${{ github.token }}

@@ -1182,16 +1182,47 @@ static void test_transactions(void)
 	SQLFreeStmt(st, SQL_RESET_PARAMS);
 	OK(run("INSERT INTO odbc_tx VALUES (5)"));
 	STR(rows("SELECT id FROM odbc_tx ORDER BY id"), "1;3;4;5");
-	/* An error in a row does not end 4D's transaction, unlike the others */
+	/* Some errors end 4D's transaction, others do not, whatever their number */
 	FAILS("22012", run("SELECT ID / 0 FROM Types"));
+	FAILS("22012", run("SELECT ID FROM Types WHERE ID / 0 = 1"));
+	FAILS("42000", run("SELEC nothing"));
 	OK(run("INSERT INTO odbc_tx VALUES (50)"));
+	FAILS("42000", run("SELEC nothing"));
 	OKD(SQLEndTran(SQL_HANDLE_DBC, dbc, SQL_COMMIT));
 	OKD(SQLSetConnectAttrW(dbc, SQL_ATTR_AUTOCOMMIT, (SQLPOINTER)SQL_AUTOCOMMIT_ON, 0));
-	OKD(SQLEndTran(SQL_HANDLE_DBC, dbc, SQL_ROLLBACK));
+	OK(run("ROLLBACK TRANSACTION")); /* straight to 4D: is there one left? */
 	STR(rows("SELECT id FROM odbc_tx ORDER BY id"), "1;3;4;5;50");
 	OK(run("DELETE FROM odbc_tx WHERE id = 4 OR id = 5 OR id = 50"));
 	OKD(SQLSetConnectAttrW(dbc, SQL_ATTR_AUTOCOMMIT, (SQLPOINTER)SQL_AUTOCOMMIT_OFF, 0));
-	FAILS("22012", run("SELECT ID / 0 FROM Types")); /* as the first statement */
+	/* as the first statement, when there is nothing to lose yet */
+	FAILS("42000", run("SELEC nothing"));
+	FAILS("22012", run("SELECT ID / 0 FROM Types"));
+	FAILS("42S22", run("SELECT nope FROM odbc_tx"));
+	OK(run("INSERT INTO odbc_tx VALUES (4)"));
+	OKD(SQLEndTran(SQL_HANDLE_DBC, dbc, SQL_COMMIT));
+	OKD(SQLSetConnectAttrW(dbc, SQL_ATTR_AUTOCOMMIT, (SQLPOINTER)SQL_AUTOCOMMIT_ON, 0));
+	OK(run("ROLLBACK TRANSACTION"));
+	STR(rows("SELECT id FROM odbc_tx ORDER BY id"), "1;3;4");
+	OKD(SQLSetConnectAttrW(dbc, SQL_ATTR_AUTOCOMMIT, (SQLPOINTER)SQL_AUTOCOMMIT_OFF, 0));
+	/* rolled back, and really so */
+	OK(run("INSERT INTO odbc_tx VALUES (5)"));
+	FAILS("42000", run("SELEC nothing"));
+	OK(run("INSERT INTO odbc_tx VALUES (50)"));
+	OKD(SQLEndTran(SQL_HANDLE_DBC, dbc, SQL_ROLLBACK));
+	OKD(SQLSetConnectAttrW(dbc, SQL_ATTR_AUTOCOMMIT, (SQLPOINTER)SQL_AUTOCOMMIT_ON, 0));
+	OK(run("COMMIT TRANSACTION"));
+	STR(rows("SELECT id FROM odbc_tx ORDER BY id"), "1;3;4");
+	OK(run("DELETE FROM odbc_tx WHERE id = 4"));
+	OKD(SQLSetConnectAttrW(dbc, SQL_ATTR_AUTOCOMMIT, (SQLPOINTER)SQL_AUTOCOMMIT_OFF, 0));
+	/* the application's own statement ends them all, too */
+	OK(run("INSERT INTO odbc_tx VALUES (4)"));
+	FAILS("42000", run("SELEC nothing"));
+	OK(run("COMMIT TRANSACTION"));
+	OKD(SQLSetConnectAttrW(dbc, SQL_ATTR_AUTOCOMMIT, (SQLPOINTER)SQL_AUTOCOMMIT_ON, 0));
+	OK(run("ROLLBACK TRANSACTION"));
+	STR(rows("SELECT id FROM odbc_tx ORDER BY id"), "1;3;4");
+	OK(run("DELETE FROM odbc_tx WHERE id = 4"));
+	OKD(SQLSetConnectAttrW(dbc, SQL_ATTR_AUTOCOMMIT, (SQLPOINTER)SQL_AUTOCOMMIT_OFF, 0));
 	OK(run("INSERT INTO odbc_tx VALUES (4)"));
 	OK(run("INSERT INTO odbc_tx VALUES (5)"));
 	/* a cursor lives on */
@@ -1223,15 +1254,20 @@ static void test_transactions(void)
 	}
 	OKD(SQLSetConnectAttrW(dbc, SQL_ATTR_AUTOCOMMIT, (SQLPOINTER)SQL_AUTOCOMMIT_OFF, 0));
 	OK(run("INSERT INTO odbc_tx VALUES (8)"));
-	FAILS("22012", run("SELECT ID / 0 FROM Types"));
-	STR(rows("SELECT id FROM odbc_tx ORDER BY id"), "1;3;7;8");
-	FAILS("23000", run("INSERT INTO odbc_tx VALUES (8)"));
+	FAILS("42000", run("SELEC nothing"));
 	FAILS("25S03", run("INSERT INTO odbc_tx VALUES (9)"));
 	EQ(SQLEndTran(SQL_HANDLE_DBC, dbc, SQL_COMMIT), SQL_ERROR);
 	STR(state_of(SQL_HANDLE_DBC, dbc), "25S03");
 	STR(rows("SELECT id FROM odbc_tx ORDER BY id"), "1;3;7");
+	OK(run("INSERT INTO odbc_tx VALUES (8)"));
+	FAILS("23000", run("INSERT INTO odbc_tx VALUES (8)"));
 	OKD(SQLEndTran(SQL_HANDLE_DBC, dbc, SQL_ROLLBACK));
+	FAILS("42000", run("SELEC nothing"));
+	OK(run("INSERT INTO odbc_tx VALUES (9)"));
+	OKD(SQLEndTran(SQL_HANDLE_DBC, dbc, SQL_COMMIT));
 	OKD(SQLSetConnectAttrW(dbc, SQL_ATTR_AUTOCOMMIT, (SQLPOINTER)SQL_AUTOCOMMIT_ON, 0));
+	OK(run("ROLLBACK TRANSACTION"));
+	STR(rows("SELECT id FROM odbc_tx ORDER BY id"), "1;3;7;9");
 	OK(run("DROP TABLE odbc_tx"));
 	close_all();
 }

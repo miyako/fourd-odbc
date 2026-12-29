@@ -177,11 +177,11 @@ struct Dbc {
 	int width;
 	bool width_is_known;
 	bool autocommit, metadata_id;
-	/* Manual commit. 4D ends a transaction silently when a statement in it fails;
-	 * what follows would be committed at once. See send_statement(). */
+	/* Manual commit. See execute_in_transaction(). */
 	bool in_transaction;
+	unsigned int unsettled; /* nested transactions that may or may not be open */
 	bool has_changes; /* there is something to lose */
-	bool transaction_failed; /* and nobody was told by SQLEndTran yet */
+	bool transaction_failed; /* rolled back, and nobody was told by SQLEndTran yet */
 	SQLLEN affected; /* rows changed by the application's last statement */
 	bool was_sent; /* the last statement reached the server */
 	SQLUINTEGER login_timeout, connection_timeout;
@@ -319,7 +319,6 @@ int wire_next_row(Dbc *dbc, Head *head, FOURD_RESULT *result);
 void wire_free_result(Dbc *dbc, FOURD_RESULT *result);
 void wire_set_read_timeout(Dbc *dbc);
 int wire_last_error(Dbc *dbc);
-bool wire_row_failed(Dbc *dbc); /* the last error is in the data; 4D's transaction goes on */
 
 /* ---- connect.c ---- */
 void settings_free(Settings *settings);
@@ -327,6 +326,8 @@ SQLRETURN connect_dsn(Dbc *dbc, const char *dsn, const char *user, const char *p
 SQLRETURN connect_string(Dbc *dbc, const char *text, SQLUSMALLINT completion, Str *completed);
 SQLRETURN disconnect(Dbc *dbc);
 SQLRETURN end_transaction(Dbc *dbc, SQLSMALLINT completion);
+bool settle_transactions(Dbc *dbc, Head *head, bool commit);
+void abandon_transaction(Dbc *dbc, Head *head);
 SQLRETURN dbc_get_attribute(Dbc *dbc, SQLINTEGER attribute, SQLPOINTER value, SQLINTEGER size, SQLINTEGER *length);
 SQLRETURN dbc_set_attribute(Dbc *dbc, SQLINTEGER attribute, SQLPOINTER value, SQLINTEGER length);
 

@@ -106,11 +106,11 @@ queries. 4D itself:
 
 ### Transactions
 
-When a statement fails, 4D silently ends the transaction: what came before is undone, and **what comes after is
-committed at once**, whatever you do later. The driver therefore puts each statement of a manual-commit connection into
+When a statement fails, 4D may silently end the transaction, depending on the error: what came before is undone, and
+**what comes after is committed at once**, whatever you do later. The driver therefore puts each statement of a manual-commit connection into
 a nested transaction of its own, so that an error undoes that statement only. This costs two more round trips for each
-statement. With `StatementRollback=0` they are saved, and after an error every statement is refused with SQLSTATE
-`25S03` until you roll back.
+statement. With `StatementRollback=0` they are saved, and after any error the driver rolls everything back and refuses
+every statement with SQLSTATE `25S03` until you call `SQLEndTran`.
 
 `CREATE`, `DROP` and `ALTER` are not undone by a rollback. The isolation level is read committed.
 

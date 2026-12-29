@@ -154,6 +154,7 @@ static void report(Dbc *dbc, Head *head)
 	if (replies_are_lost(server)) {
 		drop(server);
 		dbc->in_transaction = dbc->has_changes = false;
+		dbc->unsettled = 0;
 	}
 }
 
@@ -169,11 +170,6 @@ static bool check_connected(Dbc *dbc, Head *head)
 int wire_last_error(Dbc *dbc)
 {
 	return dbc->server ? fourd_errno(dbc->server) : -1;
-}
-
-bool wire_row_failed(Dbc *dbc)
-{
-	return wire_is_connected(dbc) && strncmp(dbc->server->error_string, "4D SQL server failed to send row", 32) == 0;
 }
 
 bool wire_is_connected(Dbc *dbc)
@@ -478,6 +474,7 @@ static void close_on_server(Dbc *dbc, FOURD_RESULT *result)
 			&& fourd_close_statement(result) != FOURD_OK && replies_are_lost(dbc->server)) {
 		drop(dbc->server);
 		dbc->in_transaction = dbc->has_changes = false;
+		dbc->unsettled = 0;
 	}
 	result->id_statement = 0;
 }
