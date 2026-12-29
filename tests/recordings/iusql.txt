@@ -1,0 +1,19 @@
+C 001 LOGIN\r\nUSER-NAME-BASE64:QWRtaW5pc3RyYXRvcg==\r\nUSER-PASSWORD-BASE64:\r\nPREFERRED-IMAGE-TYPES:\r\nREPLY-WITH-BASE64-TEXT:Y\r\nPROTOCOL-VERSION:13.0\r\n\r\n
+S 001 OK\r\nServer-Version:13.0\r\nServer-Name:4D SQL Server\r\nProtocol-Version:13.0\r\nSession-ID:5A8E39332BCF458DA0A83B5C211A9128\r\nMessage:Welcome to 4D SQL Server!\r\n\r\n
+C 002 EXECUTE-STATEMENT\r\nSTATEMENT-BASE64:U0VMRUNUIElELCBmbGFnLCBzbWFsbCwgYmlnLCBhbW91bnQsIFtkYXldLCBjbG9jaywgbGFiZWwsIGJvZHkgRlJPTSBUeXBlcyBXSEVSRSBJRCA9IDE=\r\nOutput-Mode:release\r\nFIRST-PAGE-SIZE:100\r\n\r\n
+S 002 OK\r\nStatement-ID:6570\r\nCommand-Count:1\r\nResult-Type:Result-Set \r\nColumn-Count:9 \r\nRow-Count:1 \r\nColumn-Types:VK_LONG VK_BOOLEAN VK_WORD VK_LONG8 VK_REAL VK_TIME VK_DURATION VK_STRING VK_TEXT \r\nColumn-Aliases-Base64:W0lEXSBbRkxBR10gW1NNQUxMXSBbQklHXSBbQU1PVU5UXSBbREFZXSBbQ0xPQ0tdIFtMQUJFTF0gW0JPRFldIA==\r\nColumn-Updateability: Y Y Y Y Y Y Y Y Y\r\nRow-Count-Sent:1\r\n\r\n1\000\000\000\0001\001\000\000\0000000001\374\377\377\377s\000e\000e\000d\0000
+C 003 CLOSE-STATEMENT\r\nSTATEMENT-ID:6570\r\n\r\n
+S 003 OK\r\n\r\n
+C 004 EXECUTE-STATEMENT\r\nSTATEMENT-BASE64:U0VMRUNUIFtJRF0sIFVQUEVSKGxhYmVsKSBGUk9NIFtUeXBlc10gV0hFUkUgSUQgPSAx\r\nOutput-Mode:release\r\nFIRST-PAGE-SIZE:100\r\n\r\n
+S 004 OK\r\nStatement-ID:6571\r\nCommand-Count:1\r\nResult-Type:Result-Set \r\nColumn-Count:2 \r\nRow-Count:1 \r\nColumn-Types:VK_LONG VK_STRING \r\nColumn-Aliases-Base64:W0lEXSA8ZXhwcmVzc2lvbj4g\r\nColumn-Updateability: Y N\r\nRow-Count-Sent:1\r\n\r\n1\000\000\000\0001\001\000\000\0001\374\377\377\377S\000E\000E\000D\000
+C 005 CLOSE-STATEMENT\r\nSTATEMENT-ID:6571\r\n\r\n
+S 005 OK\r\n\r\n
+C 006 EXECUTE-STATEMENT\r\nSTATEMENT-BASE64:U0VMRUNUIElEIEZST00gVHlwZXMgV0hFUkUgSUQgPSAtMQ==\r\nOutput-Mode:release\r\nFIRST-PAGE-SIZE:100\r\n\r\n
+S 006 OK\r\nStatement-ID:6572\r\nCommand-Count:1\r\nResult-Type:Result-Set \r\nColumn-Count:1 \r\nRow-Count:0 \r\nColumn-Types:VK_LONG \r\nColumn-Aliases-Base64:W0lEXSA=\r\nColumn-Updateability: Y\r\nRow-Count-Sent:0\r\n\r\n
+C 007 CLOSE-STATEMENT\r\nSTATEMENT-ID:6572\r\n\r\n
+S 007 OK\r\n\r\n
+C 008 LOGOUT\r\n\r\n
+S 008 OK\r\n\r\n
+--
+C 001 LOGIN\r\nUSER-NAME-BASE64:bm9ib2R5\r\nUSER-PASSWORD-BASE64:\r\nPREFERRED-IMAGE-TYPES:\r\nREPLY-WITH-BASE64-TEXT:Y\r\nPROTOCOL-VERSION:13.0\r\n\r\n
+S 001 ERROR\r\nError-Code:1105\r\nError-Component-Code:1651663975\r\nError-Description:Failed to authenticate.\r\n\r\n

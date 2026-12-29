@@ -1,0 +1,12 @@
+C 001 LOGIN\r\nUSER-NAME-BASE64:QWRtaW5pc3RyYXRvcg==\r\nUSER-PASSWORD-BASE64:\r\nPREFERRED-IMAGE-TYPES:\r\nREPLY-WITH-BASE64-TEXT:Y\r\nPROTOCOL-VERSION:13.0\r\n\r\n
+S 001 OK\r\nServer-Version:13.0\r\nServer-Name:4D SQL Server\r\nProtocol-Version:13.0\r\nSession-ID:804E40F2F32744258E51BF9856636F5B\r\nMessage:Welcome to 4D SQL Server!\r\n\r\n
+C 002 LOGOUT\r\n\r\n
+S 002 OK\r\n\r\n
+--
+C 001 LOGIN\r\nUSER-NAME-BASE64:bm9ib2R5\r\nUSER-PASSWORD-BASE64:c2VjfXJldA==\r\nPREFERRED-IMAGE-TYPES:\r\nREPLY-WITH-BASE64-TEXT:Y\r\nPROTOCOL-VERSION:13.0\r\n\r\n
+S 001 ERROR\r\nError-Code:1105\r\nError-Component-Code:1651663975\r\nError-Description:Failed to authenticate.\r\n\r\n
+--
+C 001 LOGIN\r\nUSER-NAME-BASE64:QWRtaW5pc3RyYXRvcg==\r\nUSER-PASSWORD-BASE64:\r\nPREFERRED-IMAGE-TYPES:\r\nREPLY-WITH-BASE64-TEXT:Y\r\nPROTOCOL-VERSION:13.0\r\n\r\n
+S 001 OK\r\nServer-Version:13.0\r\nServer-Name:4D SQL Server\r\nProtocol-Version:13.0\r\nSession-ID:CD508F8B465741F1AE99F3699EB70F1D\r\nMessage:Welcome to 4D SQL Server!\r\n\r\n
+C 002 LOGOUT\r\n\r\n
+S 002 OK\r\n\r\n

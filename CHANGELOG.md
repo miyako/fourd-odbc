@@ -1,0 +1,6 @@
+# Changelog
+
+## 0.1.0
+
+The first version: connections with and without TLS, all of 4D's types both ways, parameters, transactions, the catalogue
+functions, ODBC's escapes, and packages for macOS, Linux and Windows.

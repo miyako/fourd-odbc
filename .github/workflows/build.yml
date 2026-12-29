@@ -1,0 +1,225 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  pull_request:
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  linux:
+    name: Linux ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+            image: quay.io/pypa/manylinux_2_28_x86_64@sha256:277f0f39fe27975b3e40beaab66f459089f574bd0429b84baa319052a9fada8a
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            image: quay.io/pypa/manylinux_2_28_aarch64@sha256:26d6f1dc5123defd732bff3c3684b6b641176f73f1fedd14bf232193169de671
+    runs-on: ${{ matrix.runner }}
+    env:
+      ARCH: ${{ matrix.arch }}
+      IMAGE: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+      # glibc 2.28; the tests run directly and through unixODBC
+      - name: Build and test
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -v "$PWD/dist:/out" "$IMAGE" bash -c "
+            set -e
+            dnf -yq install unixODBC-devel perl-core >/dev/null
+            /src/scripts/build-openssl.sh /opt/openssl
+            /src/scripts/build-unix.sh /out/linux-$ARCH /opt/openssl -DUNIXODBC_DIR=/usr"
+          sudo chown -R "$USER" dist
+      - name: ASan and UBSan
+        run: |
+          set -euo pipefail
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y unixodbc unixodbc-dev libssl-dev >/dev/null
+          cmake -S . -B "$RUNNER_TEMP/asan" -DFOURD_ODBC_SANITIZE=ON -DFOURD_ODBC_WERROR=ON
+          cmake --build "$RUNNER_TEMP/asan" -j4
+          ctest --test-dir "$RUNNER_TEMP/asan" -j4 --output-on-failure
+      - name: Packages
+        run: |
+          version=$(sed -n 's/#define DRIVER_VERSION "\(.*\)"/\1/p' src/version.h)
+          scripts/package-linux.sh "$version" "$ARCH" "dist/linux-$ARCH/libfourdodbc.so" "dist/packages-linux-$ARCH"
+      - name: Install, and use the driver from isql, iusql, pyodbc and R
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" -q install pyodbc==5.5.0
+          sudo apt-get -qq install -y r-cran-odbc >/dev/null
+          play=dist/linux-$ARCH/play
+          for kind in tar deb; do
+            if [ $kind = tar ]; then
+              mkdir "$RUNNER_TEMP/tar"
+              tar -xzf dist/packages-linux-$ARCH/*.tar.gz -C "$RUNNER_TEMP/tar" --strip-components 1
+              sudo "$RUNNER_TEMP/tar/install.sh"
+            else
+              sudo dpkg -i dist/packages-linux-$ARCH/*.deb
+            fi
+            odbcinst -q -d -n '4D (fourd-odbc)'
+            export FOURD_ODBC_DRIVER='4D (fourd-odbc)'
+            $play tests/recordings/isql.txt tests/clients/isql.sh isql
+            $play tests/recordings/iusql.txt tests/clients/isql.sh iusql
+            FOURD_ODBC_DRIVER=/usr/lib/fourd-odbc/libfourdodbc.so \
+              $play tests/recordings/pyodbc.txt "$RUNNER_TEMP/venv/bin/python" tests/clients/test_pyodbc.py
+            $play tests/recordings/r.txt Rscript tests/clients/test_odbc.R
+            if [ $kind = tar ]; then
+              sudo "$RUNNER_TEMP/tar/install.sh" remove
+            else
+              sudo dpkg -r fourd-odbc
+            fi
+            if odbcinst -q -d -n '4D (fourd-odbc)' || [ -e /usr/lib/fourd-odbc ]; then
+              echo "something is left after removing" >&2
+              exit 1
+            fi
+          done
+          docker run --rm -v "$PWD/dist:/dist:ro" "$IMAGE" bash -c "
+            set -e
+            dnf -yq install /dist/packages-linux-$ARCH/*.rpm >/dev/null
+            grep -A2 -F '[4D (fourd-odbc)]' /etc/odbcinst.ini
+            dnf -yq remove fourd-odbc >/dev/null
+            ! grep fourd /etc/odbcinst.ini"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-linux-${{ matrix.arch }}
+          path: dist/packages-linux-${{ matrix.arch }}
+          if-no-files-found: error
+
+  # One job per architecture, as macOS machines are scarce.
+  macos:
+    name: macOS ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, runner: macos-latest }
+          - { arch: x86_64, runner: macos-15-intel }
+    runs-on: ${{ matrix.runner }}
+    env:
+      ARCH: ${{ matrix.arch }}
+      MACOSX_DEPLOYMENT_TARGET: '13.0'
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+      - name: Static OpenSSL
+        run: scripts/build-openssl.sh "$RUNNER_TEMP/openssl"
+      - name: Driver managers
+        run: brew install --quiet unixodbc libiodbc
+      - name: Build and test, directly and through unixODBC and iODBC
+        run: |
+          scripts/build-unix.sh "dist/macos-$ARCH" "$RUNNER_TEMP/openssl" \
+            -DODBC_INCLUDE_DIR="$(brew --prefix unixodbc)/include" \
+            -DUNIXODBC_DIR="$(brew --prefix unixodbc)" -DIODBC_DIR="$(brew --prefix libiodbc)"
+      - name: ASan and UBSan
+        run: |
+          set -euo pipefail
+          cmake -S . -B "$RUNNER_TEMP/asan" -DFOURD_ODBC_SANITIZE=ON -DOPENSSL_ROOT_DIR="$RUNNER_TEMP/openssl" \
+            -DODBC_INCLUDE_DIR="$(brew --prefix unixodbc)/include"
+          cmake --build "$RUNNER_TEMP/asan" -j4
+          ctest --test-dir "$RUNNER_TEMP/asan" -j4 --output-on-failure
+      - name: Install the package, and use the driver from isql, iusql and pyodbc
+        run: |
+          set -euo pipefail
+          scripts/package-macos.sh 0.0.1 "$RUNNER_TEMP/test.pkg" "dist/macos-$ARCH/libfourdodbc.dylib"
+          sudo installer -pkg "$RUNNER_TEMP/test.pkg" -target /
+          cat /Library/ODBC/odbcinst.ini "$(brew --prefix)/etc/odbcinst.ini"
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" -q install pyodbc==5.5.0
+          export FOURD_ODBC_DRIVER='4D (fourd-odbc)'
+          play=dist/macos-$ARCH/play
+          $play tests/recordings/isql.txt tests/clients/isql.sh isql
+          $play tests/recordings/iusql.txt tests/clients/isql.sh iusql
+          $play tests/recordings/pyodbc.txt "$RUNNER_TEMP/venv/bin/python" tests/clients/test_pyodbc.py
+          sudo /Library/ODBC/fourd-odbc/uninstall.sh
+          ! grep fourd /Library/ODBC/odbcinst.ini "$(brew --prefix)/etc/odbcinst.ini"
+          test ! -e /Library/ODBC/fourd-odbc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: driver-macos-${{ matrix.arch }}
+          path: dist
+          if-no-files-found: error
+
+  windows:
+    name: Windows x64
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Keep line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+      - name: Static OpenSSL
+        run: |
+          & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install openssl:x64-windows-static
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Build
+        run: |
+          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+          cmake -S . -B build -A x64 -DFOURD_ODBC_WERROR=ON -DOPENSSL_USE_STATIC_LIBS=ON -DOPENSSL_MSVC_STATIC_RT=ON `
+            "-DOPENSSL_ROOT_DIR=$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows-static" -DFOURD_ODBC_TEST_ODBC32=ON
+          cmake --build build --config Release -j 4
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item build/Release/fourdodbc.dll dist
+      - name: Exports and dependencies
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -Last 1
+          & $dumpbin /nologo /dependents dist/fourdodbc.dll
+          if ((& $dumpbin /dependents dist/fourdodbc.dll) -match 'vcruntime|ssl|crypto|api-ms') { throw 'needs more than the system has' }
+          $names = (& $dumpbin /exports dist/fourdodbc.dll) | Select-String '^\s+\d+\s+[0-9A-F]+\s+[0-9A-F]{8}\s+(\w+)' | ForEach-Object { $_.Matches[0].Groups[1].Value }
+          $expected = @(Get-Content src/exports.txt) + 'ConfigDSNW'
+          if (Compare-Object ($names | Sort-Object) ($expected | Sort-Object)) { $names; throw 'unexpected exports' }
+      - name: Install, and register a data source without a window
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Copy-Item packaging/install.ps1, LICENSE, THIRD_PARTY_NOTICES.md dist
+          powershell -ExecutionPolicy Bypass -File dist/install.ps1
+          powershell -ExecutionPolicy Bypass -File dist/install.ps1
+          if ($LASTEXITCODE) { exit 1 }
+          Add-OdbcDsn -Name fourdtest -DriverName '4D (fourd-odbc)' -DsnType User -SetPropertyValue 'Server=127.0.0.1', 'Port=1', 'UID=Administrator'
+          Get-ItemProperty HKCU:\Software\ODBC\ODBC.INI\fourdtest | Format-List
+          if ((Get-ItemProperty HKCU:\Software\ODBC\ODBC.INI\fourdtest).Server -ne '127.0.0.1') { throw 'no data source' }
+          Remove-OdbcDsn -Name fourdtest -DsnType User
+      - name: Test directly, through the driver manager, and with pyodbc
+        run: |
+          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+          ctest --test-dir build -C Release -j 4 --output-on-failure
+          python -m pip -q install pyodbc==5.5.0
+          $env:FOURD_ODBC_DRIVER = '4D (fourd-odbc)'
+          $env:PYTHONUTF8 = '1'
+          build/tests/Release/play.exe tests/recordings/pyodbc.txt python tests/clients/test_pyodbc.py
+      - name: Remove
+        run: |
+          powershell -ExecutionPolicy Bypass -File dist/install.ps1 -Remove
+          if (Get-OdbcDriver -Name '4D (fourd-odbc)' -ErrorAction SilentlyContinue) { throw 'still there' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: driver-windows-x64
+          path: dist/fourdodbc.dll
+          if-no-files-found: error

@@ -1,0 +1,6 @@
+.DS_Store
+/build*/
+/dist/
+/tests/fixture/Project/DerivedData/
+/tests/fixture/Project/userPreferences.*
+__pycache__/

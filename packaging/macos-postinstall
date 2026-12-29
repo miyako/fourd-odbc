@@ -1,0 +1,10 @@
+#!/bin/sh
+# iODBC, which Excel uses, and unixODBC of Homebrew and MacPorts, if there.
+set -eu
+directory=/Library/ODBC/fourd-odbc
+"$directory/register.sh" add /Library/ODBC/odbcinst.ini "$directory/libfourdodbc.dylib" iodbc
+for etc in /opt/homebrew/etc /usr/local/etc /opt/local/etc; do
+	if [ -d "$etc" ]; then
+		"$directory/register.sh" add "$etc/odbcinst.ini" "$directory/libfourdodbc.dylib"
+	fi
+done

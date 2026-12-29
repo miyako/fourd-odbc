@@ -1,0 +1,29 @@
+name: fourd-odbc
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+section: database
+maintainer: Keisuke Miyako <miyako@users.noreply.github.com>
+description: ODBC driver for 4D
+homepage: https://github.com/miyako/fourd-odbc
+license: MIT
+recommends: [unixodbc]
+overrides:
+  rpm:
+    recommends: [unixODBC]
+contents:
+  - src: ${STAGE}/libfourdodbc.so
+    dst: /usr/lib/fourd-odbc/libfourdodbc.so
+    file_info: { mode: 0755 }
+  - src: packaging/register.sh
+    dst: /usr/lib/fourd-odbc/register.sh
+    file_info: { mode: 0755 }
+  - src: packaging/odbcinst.ini
+    dst: /usr/share/fourd-odbc/odbcinst.ini
+  - src: LICENSE
+    dst: /usr/share/doc/fourd-odbc/copyright
+  - src: THIRD_PARTY_NOTICES.md
+    dst: /usr/share/doc/fourd-odbc/THIRD_PARTY_NOTICES.md
+scripts:
+  postinstall: packaging/linux-postinstall.sh
+  preremove: packaging/linux-preremove.sh
