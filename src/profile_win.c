@@ -28,7 +28,7 @@ char *profile_read(const char *dsn, const char *key)
 /* Called by the ODBC administrator, installers and "odbcconf". There is no
  * window: the attributes say it all, as in
  * DSN=Sales\0Server=10.0.0.5\0UID=report\0 */
-__declspec(dllexport) BOOL INSTAPI ConfigDSNW(HWND window, WORD request, LPCWSTR driver, LPCWSTR attributes)
+BOOL INSTAPI ConfigDSNW(HWND window, WORD request, LPCWSTR driver, LPCWSTR attributes)
 {
 	const wchar_t *p, *dsn = NULL;
 	BOOL ok = TRUE;

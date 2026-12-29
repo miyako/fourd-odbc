@@ -36,6 +36,10 @@
 # define SQL_ATTR_CONNECTION_DEAD 1209
 #endif
 
+#ifdef VIA_IODBC
+_Static_assert(sizeof(SQLWCHAR) == 4, "these are not iODBC's headers");
+#endif
+
 static int failures, checks;
 static const char *live_host;
 static int live_port, port;
