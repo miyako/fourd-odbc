@@ -42,7 +42,7 @@ BOOL INSTAPI ConfigDSNW(HWND window, WORD request, LPCWSTR driver, LPCWSTR attri
 	if (!dsn || !SQLValidDSNW(dsn)) {
 		SQLPostInstallerErrorW(ODBC_ERROR_INVALID_DSN,
 			L"This driver has no set-up window. Give the settings on the command line, for example with "
-			L"odbcconf /A {CONFIGDSN \"4D (fourd-odbc)\" \"DSN=name|Server=host|UID=user\"}, or use Add-OdbcDsn in PowerShell.");
+			L"odbcconf /A {CONFIGDSN \"4D (fourd-odbc)\" \"DSN=name|Server=host\"}, or use Add-OdbcDsn in PowerShell.");
 		return FALSE;
 	}
 	if (request == ODBC_REMOVE_DSN) {

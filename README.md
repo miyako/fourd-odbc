@@ -45,8 +45,10 @@ SSLMode = required
 The driver has no window. On Windows use PowerShell, not the *Add* button of the ODBC administrator:
 
 ```powershell
-Add-OdbcDsn -Name Sales -DriverName "4D (fourd-odbc)" -DsnType User -SetPropertyValue "Server=10.0.0.5", "UID=report"
+Add-OdbcDsn -Name Sales -DriverName "4D (fourd-odbc)" -DsnType User -SetPropertyValue "Server=10.0.0.5", "SSLMode=required"
 ```
+
+Windows does not let `UID` and `PWD` be stored this way; the program asks for them or has them in its connection string.
 
 ## Settings
 
@@ -86,7 +88,8 @@ but not its name. Only `verify_full` proves that you talk to your own server.
 | UUID | `SQL_WVARCHAR(32)` | 32 hexadecimal digits; can be fetched as `SQL_C_GUID` |
 | Object | `SQL_LONGVARBINARY` | JSON with `ObjectsAsJSON=1`. Cannot be written with SQL |
 
-Text is Unicode throughout, including characters outside the Basic Multilingual Plane.
+Text is Unicode throughout, including characters outside the Basic Multilingual Plane. Programs that ask for `SQL_C_CHAR`
+get UTF-8 on macOS and Linux, and the ANSI code page on Windows.
 
 ## What differs in 4D's SQL
 

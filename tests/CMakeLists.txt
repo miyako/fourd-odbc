@@ -9,6 +9,7 @@ function(add_suite target)
   target_compile_definitions(${target} PRIVATE RECORDINGS="${CMAKE_CURRENT_SOURCE_DIR}/recordings")
   target_link_libraries(${target} PRIVATE OpenSSL::SSL OpenSSL::Crypto Threads::Threads)
   if(MSVC)
+    target_sources(${target} PRIVATE utf8.manifest)
     target_compile_options(${target} PRIVATE /utf-8 /W3)
     target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_WARNINGS)
     set_property(TARGET ${target} PROPERTY MSVC_RUNTIME_LIBRARY MultiThreaded)
@@ -24,7 +25,10 @@ endfunction()
 
 add_suite(test_driver)
 target_link_libraries(test_driver PRIVATE fourdodbc)
-if(NOT WIN32)
+if(WIN32) # finds the DLL next to it
+  add_custom_command(TARGET test_driver POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:fourdodbc> $<TARGET_FILE_DIR:test_driver>)
+else()
   target_include_directories(test_driver SYSTEM PRIVATE ${ODBC_INCLUDE_DIR})
 endif()
 

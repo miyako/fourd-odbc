@@ -1279,7 +1279,7 @@ static void test_catalog(void)
 	CHECK(strstr(rows(NULL), "NULL|NULL|odbc_view|NOTE|-10|CLOB|1073741823|2147483646|NULL|NULL|2|") != NULL);
 	/* identifiers instead of patterns */
 	OK(SQLSetStmtAttrW(st, SQL_ATTR_METADATA_ID, (SQLPOINTER)SQL_TRUE, 0));
-	OK(SQLColumnsW(st, none, 0, none, 0, W("\"odbc_parent\""), SQL_NTS, W("C"), SQL_NTS));
+	OK(SQLColumnsW(st, W(""), 0, W(""), 0, W("\"odbc_parent\""), SQL_NTS, W("C"), SQL_NTS));
 	CHECK(strstr(rows(NULL), "|c|91|TIMESTAMP|10|6|NULL|NULL|1|NULL|NULL|9|1|NULL|3|YES") != NULL);
 	OK(SQLSetStmtAttrW(st, SQL_ATTR_METADATA_ID, (SQLPOINTER)SQL_FALSE, 0));
 

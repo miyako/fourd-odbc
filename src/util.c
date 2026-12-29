@@ -287,11 +287,15 @@ char *utf8_from_ansi(const char *text, size_t length, size_t *result, bool *bad)
 	char *out = NULL;
 	int n = 0;
 
-	(void)bad;
 	if (length > INT32_MAX) {
 		return NULL;
 	}
-	n = length ? MultiByteToWideChar(CP_ACP, 0, text, (int)length, NULL, 0) : 0;
+	n = length ? MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS, text, (int)length, NULL, 0) : 0;
+	if (length && !n) {
+		*bad = true;
+		*result = 0;
+		return strdup("");
+	}
 	wide = malloc(((size_t)n + 1) * sizeof(wchar_t));
 	if (wide) {
 		if (n) {
