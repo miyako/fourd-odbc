@@ -23,6 +23,7 @@ cp "$root/packaging/macos-uninstall.sh" "$directory/uninstall.sh"
 cp "$root/packaging/register.sh" "$root/LICENSE" "$root/THIRD_PARTY_NOTICES.md" "$directory/"
 cp "$root/packaging/macos-postinstall" "$work/scripts/postinstall"
 chmod 755 "$directory"/*.sh "$directory/libfourdodbc.dylib" "$work/scripts/postinstall"
+xattr -cr "$work/root" "$work/scripts" # or they become ._files
 pkgbuild --root "$work/root" --scripts "$work/scripts" --identifier io.github.miyako.fourd-odbc \
 	--version "$version" --ownership recommended --min-os-version 13.0 "$output"
 lipo -archs "$directory/libfourdodbc.dylib"

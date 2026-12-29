@@ -1627,9 +1627,7 @@ static void loop(int count)
 	}
 	for (i = 0; i < count && !failures; i++) {
 		bind_text(1, "seed");
-		if (strcmp(rows("SELECT ID, label, photo FROM Types WHERE label = ?"), "error") == 0) {
-			failures++;
-		}
+		CHECK(strncmp(rows("SELECT ID, label, photo FROM Types WHERE label = ?"), "1|seed|89504E47", 15) == 0);
 		SQLFreeStmt(st, SQL_RESET_PARAMS);
 		if (i % 10 == 0) {
 			run("SELECT nope FROM Types");
