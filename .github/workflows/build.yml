@@ -210,11 +210,15 @@ jobs:
           powershell -ExecutionPolicy Bypass -File dist/install.ps1
           powershell -ExecutionPolicy Bypass -File dist/install.ps1
           if ($LASTEXITCODE) { exit 1 }
-          Add-OdbcDsn -Name fourdtest -DriverName '4D (fourd-odbc)' -DsnType User -SetPropertyValue 'Server=127.0.0.1', 'Port=1', 'UID=Administrator'
+          Get-ItemProperty 'HKLM:\SOFTWARE\ODBC\ODBCINST.INI\4D (fourd-odbc)' | Format-List
+          try {
+            Add-OdbcDsn -Name fourdtest -DriverName '4D (fourd-odbc)' -DsnType User -Platform 64-bit -SetPropertyValue 'Server=127.0.0.1', 'Port=1', 'UID=Administrator'
+          } catch { "::error::$($_.Exception.Message)"; $_ | Format-List * -Force; throw }
           Get-ItemProperty HKCU:\Software\ODBC\ODBC.INI\fourdtest | Format-List
           if ((Get-ItemProperty HKCU:\Software\ODBC\ODBC.INI\fourdtest).Server -ne '127.0.0.1') { throw 'no data source' }
           Remove-OdbcDsn -Name fourdtest -DsnType User
       - name: Test directly, through the driver manager, and with pyodbc
+        if: ${{ !cancelled() }}
         run: |
           $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
           ctest --test-dir build -C Release -j 4 --output-on-failure
