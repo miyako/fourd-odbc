@@ -96,7 +96,7 @@ queries. 4D itself:
 
 - has no `UNION`, no subquery in `FROM`, no `SELECT` without `FROM`, no `T.*`, no `||`, no `!=` and no `ORDER BY` of an
   alias or expression;
-- returns the names of selected columns in capitals (`SELECT id` gives `ID`), and as they were created for `SELECT *`;
+- returns the names of selected columns in capitals (`SELECT id` gives `ID`), and as they were created for `SELECT *`; an alias is kept as it is written: `SELECT id AS "id"`;
 - does not accept a NULL parameter in a comparison (`WHERE x = ?`); use `IS NULL`;
 - does not convert between text and numbers. If a program sends a number as text, the driver tries once more with the
   number.

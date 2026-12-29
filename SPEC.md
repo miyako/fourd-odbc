@@ -34,14 +34,14 @@ catalog.c        SQLTables, SQLColumns, SQLPrimaryKeys, SQLForeignKeys, SQLStati
 info.c           SQLGetInfo, SQLGetFunctions
 ```
 
-- Unicode driver: only the `W` functions are exported plus the ones without text; the driver manager maps ANSI callers. `SQLWCHAR` is 2 bytes on Windows and with unixODBC, and 4 bytes with iODBC in some builds. **Build for iODBC and unixODBC on macOS and prove both**: Excel for Mac uses iODBC, Homebrew programs use unixODBC. If one binary cannot serve both, ship two and say which is for whom.
+- Unicode driver: only the `W` functions are exported plus the ones without text; the driver manager maps ANSI callers. `SQLWCHAR` is 2 bytes on Windows and with unixODBC, and 4 bytes with iODBC in some builds. One binary serves both managers on macOS: iODBC 3.52.14 and later agrees on the width with the driver through `SQLSetConnectAttr(1061)`, and for older ones the width is recognised in the first connection string. The suite runs through both. (Excel for Mac uses iODBC, Homebrew programs use unixODBC.)
 - Handles start with a magic number; a freed or foreign handle gives `SQL_INVALID_HANDLE`, never a crash.
 
 ## 4. Connection
 
 Connection string keys (case-insensitive), equal to DSN keys in `odbc.ini` / the registry:
 
-`Driver`, `DSN`, `Server`, `Port`, `UID`, `PWD`, `ConnectTimeout`, `ReadTimeout`, `PageSize`, `ImageTypes`, `SSLMode`, `SSLCA`, `SSLCert`, `SSLKey`, `SSLHostname`, `Database` (accepted, ignored), `MaxVarchar` (default 4000, see types), `ObjectsAsJSON` (default 0).
+`Driver`, `DSN`, `Server`, `Port`, `UID`, `PWD`, `ConnectTimeout`, `ReadTimeout`, `PageSize`, `ImageTypes`, `SSLMode`, `SSLCA`, `SSLCert`, `SSLKey`, `SSLHostname`, `Database` (accepted, ignored), `MaxVarchar` (default 4000, see types), `ObjectsAsJSON` (default 0), `TranslateQuotes` (default 1, see SQL), `StatementRollback` (default 1, see SQL). On Windows the `verify_` modes need `SSLCA`: OpenSSL is linked in and does not read the certificate store.
 
 `SQLDriverConnect` with `SQL_DRIVER_NOPROMPT` and `COMPLETE` works without a window; if required keys are missing it returns `IM008` rather than prompting. The completed string returned to the program leaves `PWD` in only as ODBC requires, and it never reaches the log. `SQL_ATTR_LOGIN_TIMEOUT` and `SQL_ATTR_CONNECTION_TIMEOUT` override the keys. `SQL_ATTR_CONNECTION_DEAD` answers from the known state without a round trip.
 
@@ -67,15 +67,15 @@ Parameters: all C types; `SQL_DATA_AT_EXEC`; arrays of parameters (`SQL_ATTR_PAR
 
 ## 6. SQL
 
-`SQL_IDENTIFIER_QUOTE_CHAR` is a single character in ODBC, while 4D needs a pair. The driver reports `"` and rewrites `"name"` to `[name]` outside strings, comments and existing brackets. `SQL_ATTR_NOSCAN` turns escape processing off but not this rewrite, which has its own key.
+`SQL_IDENTIFIER_QUOTE_CHAR` is a single character in ODBC, while 4D needs a pair. The driver reports `"` and rewrites `"name"` to `[name]` outside strings, comments and existing brackets. `SQL_ATTR_NOSCAN` turns escape processing off but not this rewrite, which has its own key, `TranslateQuotes`.
 
 Escapes: date, time and timestamp literals; `{oj}`; `{escape}`; `{fn}` for the functions that 4D has, and only those are listed in `SQL_STRING_FUNCTIONS` and its relatives. Verify every one against 4D.
 
 BI programs wrap queries as `SELECT * FROM (query) t`, which 4D cannot parse. `SQLGetInfo(SQL_SQL_CONFORMANCE, SQL_SUBQUERIES, …)` has to say so. As a fallback unwrap exactly the forms `SELECT * FROM (Q) alias` and the `TOP`/`LIMIT 0` metadata probes; document it, and test it.
 
-`SQLPrepare` cannot get metadata from 4D before execution. `SQLNumResultCols` and `SQLDescribeCol` between prepare and execute run the statement once with `LIMIT 0` if it is a plain SELECT without parameters; otherwise they return `HY010`. Verify that `LIMIT 0` returns metadata.
+`SQLPrepare` cannot get metadata from 4D before execution. `SQLNumResultCols` and `SQLDescribeCol` between prepare and execute run the statement once with `LIMIT 0` if it is a plain SELECT without parameters; otherwise they return `HY010`. `LIMIT 0` returns full metadata (verified), except after `FOR UPDATE`.
 
-Auto-commit is on by default. Off: a transaction starts with the first statement; `SQLEndTran` ends it. `SQL_TXN_ISOLATION_OPTION` lists what 4D does and nothing more.
+Auto-commit is on by default. Off: a transaction starts with the first statement; `SQLEndTran` ends it. As a failed statement ends 4D's transaction silently (A.3), each statement runs in a nested transaction when there is something to lose. `StatementRollback=0` saves the two round trips; then a failed statement makes everything but `SQLEndTran` fail with `25S03`, and so does a commit. `SQL_TXN_ISOLATION_OPTION` lists what 4D does and nothing more.
 
 ## 7. Catalogue
 
@@ -85,11 +85,11 @@ All from `_USER_*`. Search patterns with `%`, `_` and `\` escapes; `SQL_ATTR_MET
 
 - **macOS**: a signed and notarised `.pkg` that puts the driver in `/Library/ODBC/fourd-odbc/` and registers it with iODBC and unixODBC through their own files, keeping other entries; an uninstall script.
 - **Linux**: `.tar.gz` with `odbcinst` template, plus `.deb` and `.rpm` made with nfpm.
-- **Windows**: signed DLL and a `.msi` or a script using `SQLInstallDriverExW`. `ConfigDSNW` works without a window.
+- **Windows**: a `.zip` with the signed DLL and `install.ps1`, which uses `SQLInstallDriverExW`. `ConfigDSNW` works without a window.
 
 ## 9. Tests
 
-Replay and live suites in C against the driver directly (no manager), then through unixODBC and iODBC. Real clients in CI: `isql`, `iusql`, `pyodbc`, R `odbc` with `DBItest` as information. By hand, reported as done or not done: Excel for Mac, LibreOffice Base, Excel on Windows, Power BI Desktop.
+Replay and live suites in C against the driver directly (no manager), then through unixODBC and iODBC. Real clients in CI: `isql`, `iusql`, `pyodbc`, R `odbc`. `DBItest` needs a real 4D and was run by hand for information: most of what fails is `SELECT` without `FROM`, `UNION` and type names that 4D does not parse. By hand, reported as done or not done: Excel for Mac, LibreOffice Base, Excel on Windows, Power BI Desktop.
 
 ## 10. Milestones
 
@@ -140,10 +140,16 @@ From PDO_4D (tested against 4D 21.2) and tabularis-4d. Confirm each point agains
 - Placeholders are `?`. A scanner that rewrites named ones has to skip strings, `[names]`, `--` and `/* */` comments.
 - One statement per request. No generated-key retrieval: there is no equivalent of last insert id.
 - `COUNT(*)` can be NULL instead of 0 when nothing matches.
-- Transactions: `START TRANSACTION`, `COMMIT TRANSACTION`, `ROLLBACK TRANSACTION`. Isolation levels cannot be chosen. A server has one database; there is no `USE`.
+- Transactions: `START TRANSACTION`, `COMMIT TRANSACTION`, `ROLLBACK TRANSACTION`; they nest. Isolation is read committed and cannot be chosen. DDL is not rolled back.
+- **A statement that fails ends the innermost transaction without a word.** What follows is committed at once, and a later `ROLLBACK` does nothing. An error in the data of a row (1113) does not end it. A lost connection rolls back.
+- A server has one database; there is no `USE`.
 - Rolling back the first record a table ever had leaves the table unreadable (4D 21.2; a server error, 1220).
 - A `UNIQUE` column in a table without a primary key rejects every insert with 1248; `PRIMARY KEY` works.
 - DDL locks the schema: parallel DDL fails with 1208 or 1167.
+- Not parsed: `UNION`, `TOP`, `SELECT` without `FROM`, `T.*`, `NATURAL JOIN`, `!=`, `||`, `+` on text, `ORDER BY` an alias or expression, `SELECT NULL`, `{fn}`, `{t}`, `{escape}`, `SAVEPOINT`.
+- `CREATE TABLE` knows `INT`, `INT16`, `SMALLINT`, `INT32`, `INT64`, `BIT`, `BOOLEAN`, `REAL`, `FLOAT`, `NUMERIC` (stored as INT64), `TIMESTAMP` (a Date), `INTERVAL` and `DURATION` (a Time), `VARCHAR(n)`, `TEXT`, `CLOB`, `BLOB`, `PICTURE`, `UUID`; not `INTEGER`, `BIGINT`, `DECIMAL`, `CHAR(n)`, `DATE`, `TIME`, `OBJECT`. A foreign key needs `CONSTRAINT name FOREIGN KEY (…) REFERENCES t (…)`.
+- An empty Text or BLOB is stored as NULL, an empty Alpha is not.
+- An expression that fails in a row after the first page crashes the 4D 21.2 server (found by fourd-dotnet). In the first page it is reported as an error; library 2.0.0 then loses the connection, 2.0.1 does not.
 
 **Values**
 
@@ -162,14 +168,14 @@ From PDO_4D (tested against 4D 21.2) and tabularis-4d. Confirm each point agains
 
 **Parameters**
 
-- NULL has to be sent with a type 4D accepts in that place; `WHERE x = NULL` is not a match, as in all SQL.
+- NULL cannot be bound (1110, 1415): it has to be written into the SQL. `= NULL` is a syntax error; 4D has only `IS NULL`.
 - 4D does not convert between text and numbers (1108, 1111, 1124). A typed host language sends native types and leaves it at that. A driver that receives everything as text retries with the other type, as PDO_4D does.
-- `IMAGE` and object values cannot be bound. Dates and times are bound as text (`2024-02-29`, `08:30:00`) or as `VK_TIMESTAMP`; test both against 4D and use the one that works everywhere.
+- `IMAGE` and object values cannot be bound. Dates are bound as text (`2024-02-29`, with ` 08:30:00.123` if needed), times as `VK_DURATION`, which also works over 24 hours. A Boolean in a condition needs `VK_BOOLEAN`.
 
 **Catalogue**
 
 - `_USER_TABLES(TABLE_NAME, TEMPORARY, …)`, `_USER_VIEWS(VIEW_NAME, …)`
-- `_USER_COLUMNS(TABLE_NAME, COLUMN_NAME, DATA_TYPE, DATA_LENGTH, NULLABLE, AUTOINCREMENT, AUTOGENERATE, COLUMN_ID)`; DATA_TYPE is 1 BOOLEAN, 3 SMALLINT, 4 INT, 5 INT64, 6 REAL, 7 FLOAT, 8 DATE, 9 TIME, 10 VARCHAR, 12 PICTURE, 14 TEXT, 18 BLOB, 21 OBJECT
+- `_USER_COLUMNS(TABLE_NAME, COLUMN_NAME, DATA_TYPE, DATA_LENGTH, NULLABLE, AUTOINCREMENT, AUTOGENERATE, COLUMN_ID)`; DATA_LENGTH is in bytes, two for each character; NULLABLE is always false for the columns of a view (`_USER_VIEW_COLUMNS`); DATA_TYPE is 1 BOOLEAN, 2 BYTE, 3 SMALLINT, 4 INT, 5 INT64, 6 REAL, 7 FLOAT, 8 DATE, 9 TIME, 10 VARCHAR, 12 PICTURE, 13 UUID, 14 TEXT, 18 BLOB, 21 OBJECT
 - `_USER_CONSTRAINTS(CONSTRAINT_ID, CONSTRAINT_NAME, CONSTRAINT_TYPE, TABLE_NAME, RELATED_TABLE_NAME, DELETE_RULE)`; type P primary, R foreign
 - `_USER_CONS_COLUMNS(CONSTRAINT_ID, TABLE_NAME, COLUMN_NAME, COLUMN_POSITION, RELATED_COLUMN_NAME)`
 - `_USER_INDEXES(INDEX_ID, INDEX_NAME, TABLE_NAME, UNIQUENESS)`, `_USER_IND_COLUMNS(INDEX_ID, TABLE_NAME, COLUMN_NAME, COLUMN_POSITION)`
@@ -183,7 +189,8 @@ From PDO_4D (tested against 4D 21.2) and tabularis-4d. Confirm each point agains
 | 1108, 1111, 1124 | HY004, HY105, HY004 | Incompatible types |
 | 1110 | 07002 | Wrong number of parameters |
 | 1113 | 22012 | Division by zero |
-| 1134 | 23000 | Column does not allow NULL |
+| 1134 | 23000 | Column does not allow NULL (1248 is also seen) |
+| 1206, 1221 | HY000 | Record locked by another transaction |
 | 1136 | 42S01 | Table exists |
 | 1203 | HYC00 | Not implemented by 4D |
 | 1214 | 22003 | Out of range |

@@ -48,6 +48,9 @@ else()
   endif()
 endif()
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_compile_definitions(_GNU_SOURCE)
+endif()
 find_package(Threads REQUIRED)
 
 # The lists for the linker are made from one: src/exports.txt.
