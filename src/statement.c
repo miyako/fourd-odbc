@@ -577,6 +577,10 @@ static SQLRETURN run_set(Stmt *s, SQLULEN row)
 		if (s->dbc->affected >= 0 && (first_word_is(s->sql, "INSERT") || first_word_is(s->sql, "UPDATE")
 				|| first_word_is(s->sql, "DELETE"))) {
 			s->row_count = (s->row_count < 0 ? 0 : s->row_count) + s->dbc->affected;
+			/* Seen once with 4D 21.2, and the row was not there. */
+			if (s->dbc->affected == 0 && first_word_is(s->sql, "INSERT") && contains_word(s->sql, "VALUES")) {
+				rc = diag_add(&s->head, "HY000", 0, "[4D] The row was not inserted; 4D gives no reason");
+			}
 		}
 		wire_free_result(s->dbc, result);
 	}

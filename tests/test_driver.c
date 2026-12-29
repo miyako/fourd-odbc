@@ -1546,6 +1546,13 @@ static void test_lost(void)
 	OK(SQLFetch(st));
 	FAILS("08S01", SQLFetch(st));
 	close_all();
+
+	/* says that all is well, and that no row was inserted */
+	if (!open_all("")) {
+		return;
+	}
+	FAILS("HY000", run("INSERT INTO t VALUES (1)"));
+	close_all();
 }
 
 static int tls_port(TlsKind kind)
