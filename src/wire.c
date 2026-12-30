@@ -137,6 +137,20 @@ static void drop(FOURD *server)
 	}
 }
 
+static void transactions_are_gone(Dbc *dbc)
+{
+	dbc->has_changes = false;
+	dbc->depth = dbc->unsettled = 0;
+}
+
+void wire_drop(Dbc *dbc)
+{
+	if (dbc->server) {
+		drop(dbc->server);
+	}
+	transactions_are_gone(dbc);
+}
+
 static void report(Dbc *dbc, Head *head)
 {
 	FOURD *server = dbc->server;
@@ -153,8 +167,7 @@ static void report(Dbc *dbc, Head *head)
 	}
 	if (replies_are_lost(server)) {
 		drop(server);
-		dbc->in_transaction = dbc->has_changes = false;
-		dbc->unsettled = 0;
+		transactions_are_gone(dbc);
 	}
 }
 
@@ -473,8 +486,7 @@ static void close_on_server(Dbc *dbc, FOURD_RESULT *result)
 	if (result->id_statement && wire_is_connected(dbc)
 			&& fourd_close_statement(result) != FOURD_OK && replies_are_lost(dbc->server)) {
 		drop(dbc->server);
-		dbc->in_transaction = dbc->has_changes = false;
-		dbc->unsettled = 0;
+		transactions_are_gone(dbc);
 	}
 	result->id_statement = 0;
 }
@@ -516,4 +528,13 @@ void wire_free_result(Dbc *dbc, FOURD_RESULT *result)
 		fourd_free_result(result);
 		guard_end(&guard);
 	}
+}
+
+/* For a statement without rows that the driver sends for itself. */
+bool wire_control(Dbc *dbc, Head *head, const char *sql)
+{
+	FOURD_RESULT *result = wire_execute(dbc, head, sql, NULL, 0);
+
+	wire_free_result(dbc, result);
+	return result != NULL;
 }

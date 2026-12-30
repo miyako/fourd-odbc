@@ -1,8 +1,8 @@
 # The suite is built against the driver itself, and against the driver managers
 # that are given with -DUNIXODBC_DIR=prefix and -DIODBC_DIR=prefix.
 find_package(OpenSSL REQUIRED)
-set(names escapes handles connect types objects conversions parameters late_data large arrays transactions catalog
-  functions statements lost tls)
+set(names escapes handles connect types objects conversions parameters late_data large arrays transactions
+  sql_transactions sql_end_tran all_or_nothing catalog functions statements lost tls)
 
 function(add_suite target)
   add_executable(${target} test_driver.c player.c)
@@ -62,6 +62,8 @@ if(WIN32 AND FOURD_ODBC_TEST_ODBC32)
   foreach(name ${names})
     set_property(TEST test_odbc32.${name} APPEND PROPERTY ENVIRONMENT "FOURD_ODBC_DRIVER={4D (fourd-odbc)}")
   endforeach()
+  # it does not pass SQLEndTran on in auto-commit mode
+  set_tests_properties(test_odbc32.sql_end_tran PROPERTIES DISABLED TRUE)
 endif()
 
 add_executable(play play.c player.c)

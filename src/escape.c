@@ -555,6 +555,24 @@ bool contains_word(const char *sql, const char *word)
 	return found;
 }
 
+bool changes_many_rows(const char *sql)
+{
+	Tokens t = tokenize(sql);
+	bool many = false;
+	int i;
+
+	if (t.count && (token_is(sql, &t.items[0], "UPDATE") || token_is(sql, &t.items[0], "DELETE"))) {
+		many = true;
+	} else if (t.count && token_is(sql, &t.items[0], "INSERT")) {
+		for (i = 1; i < t.count; i++) { /* ... SELECT ..., or VALUES (...), (...) */
+			many = many || token_is(sql, &t.items[i], "SELECT")
+				|| (i > 1 && t.items[i].depth == 0 && token_is(sql, &t.items[i], ",") && token_is(sql, &t.items[i - 1], ")"));
+		}
+	}
+	free(t.items);
+	return many;
+}
+
 bool is_select(const char *sql)
 {
 	return first_word_is(sql, "SELECT");

@@ -110,7 +110,7 @@ static bool grid_read(Dbc *dbc, Head *head, const char *sql, Grid *grid)
 
 	memset(grid, 0, sizeof(*grid));
 	if (!result) {
-		if (dbc->in_transaction && wire_is_connected(dbc)) {
+		if (dbc->depth && !dbc->transaction_failed && wire_is_connected(dbc)) {
 			abandon_transaction(dbc, head);
 		}
 		return false;
