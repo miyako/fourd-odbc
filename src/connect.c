@@ -293,7 +293,7 @@ SQLRETURN disconnect(Dbc *dbc)
 	if (!dbc->server) {
 		return diag_add(&dbc->head, "08003", 0, "Not connected");
 	}
-	if (dbc->in_transaction && !dbc->autocommit) {
+	if (dbc->depth && !dbc->transaction_failed && !dbc->autocommit) {
 		return diag_add(&dbc->head, "25000", 0, "A transaction is still open; end it with SQLEndTran");
 	}
 	while (dbc->statements) {
@@ -305,39 +305,51 @@ SQLRETURN disconnect(Dbc *dbc)
 	wire_close(dbc);
 	columns_free(dbc->columns);
 	dbc->columns = NULL;
-	dbc->in_transaction = dbc->has_changes = dbc->transaction_failed = false;
-	dbc->unsettled = 0;
+	dbc->has_changes = dbc->transaction_failed = false;
+	dbc->depth = dbc->unsettled = 0;
 	return SQL_SUCCESS;
 }
 
-/* Ends the transaction and all that may still be open in it. 4D takes a COMMIT
- * or ROLLBACK too many without complaint, and it has no effect. */
+/* Ends all that is open, and what may be. 4D takes a COMMIT or ROLLBACK too many
+ * without complaint, and it has no effect. */
 bool settle_transactions(Dbc *dbc, Head *head, bool commit)
 {
-	for (;;) {
-		FOURD_RESULT *result = wire_execute(dbc, head, commit ? "COMMIT TRANSACTION" : "ROLLBACK TRANSACTION", NULL, 0);
-
-		if (!result) {
+	while (dbc->depth || dbc->unsettled) {
+		if (!wire_control(dbc, head, commit ? "COMMIT TRANSACTION" : "ROLLBACK TRANSACTION")) {
 			return false;
 		}
-		wire_free_result(dbc, result);
-		if (!dbc->unsettled) {
-			break;
+		if (dbc->unsettled) {
+			dbc->unsettled--;
+		} else {
+			dbc->depth--;
 		}
-		dbc->unsettled--;
 	}
-	dbc->in_transaction = dbc->has_changes = false;
+	dbc->has_changes = false;
 	return true;
 }
 
-/* After an error outside a nested transaction: 4D's is over, or it is ended now. */
+/* After an error that nothing kept from 4D's transaction: it may be over, so it
+ * is ended now. If that costs the application something, nothing is accepted
+ * until it has ended it as well; otherwise it is started anew. */
 void abandon_transaction(Dbc *dbc, Head *head)
 {
 	bool changes = dbc->has_changes;
+	unsigned int depth = dbc->depth;
 	int code = wire_last_error(dbc);
 
-	settle_transactions(dbc, head, false);
-	dbc->transaction_failed = changes && wire_is_connected(dbc);
+	if (!settle_transactions(dbc, head, false)) {
+		wire_drop(dbc); /* rather than go on in the dark */
+	} else if (changes) {
+		dbc->transaction_failed = true;
+		dbc->depth = depth;
+	} else if (dbc->autocommit || depth > 1) { /* else the next statement starts one */
+		for (; dbc->depth < depth; dbc->depth++) {
+			if (!wire_control(dbc, head, "START TRANSACTION")) {
+				wire_drop(dbc);
+				break;
+			}
+		}
+	}
 	dbc->server->error_code = code; /* the one that counts */
 }
 
@@ -351,10 +363,11 @@ SQLRETURN end_transaction(Dbc *dbc, SQLSMALLINT completion)
 	}
 	if (dbc->transaction_failed) {
 		dbc->transaction_failed = false;
+		dbc->depth = 0;
 		return completion == SQL_ROLLBACK ? SQL_SUCCESS : diag_add(&dbc->head, "25S03", 0,
 			"A statement failed, and the whole transaction was rolled back");
 	}
-	if (!dbc->in_transaction) {
+	if (!dbc->depth) {
 		/* Nothing was done since the last one, or it went with the connection. */
 		if (!dbc->autocommit && !wire_is_connected(dbc)) {
 			return diag_add(&dbc->head, "08S01", -1, "The connection to the 4D SQL server was lost");
@@ -425,7 +438,7 @@ SQLRETURN dbc_set_attribute(Dbc *dbc, SQLINTEGER attribute, SQLPOINTER value, SQ
 			if (number != SQL_AUTOCOMMIT_ON && number != SQL_AUTOCOMMIT_OFF) {
 				return diag_add(&dbc->head, "HY024", 0, "Invalid value for SQL_ATTR_AUTOCOMMIT");
 			}
-			if (number == SQL_AUTOCOMMIT_ON && (dbc->in_transaction || dbc->transaction_failed)) {
+			if (number == SQL_AUTOCOMMIT_ON && !dbc->autocommit && dbc->depth) {
 				SQLRETURN rc = end_transaction(dbc, SQL_COMMIT);
 
 				if (!SQL_SUCCEEDED(rc)) {

@@ -1,7 +1,7 @@
 # The suite is built against the driver itself, and against the driver managers
 # that are given with -DUNIXODBC_DIR=prefix and -DIODBC_DIR=prefix.
 find_package(OpenSSL REQUIRED)
-set(names escapes handles connect types objects conversions parameters late_data large arrays transactions catalog
+set(names escapes handles connect types objects conversions parameters late_data large arrays transactions sql_transactions all_or_nothing catalog
   functions statements lost tls)
 
 function(add_suite target)

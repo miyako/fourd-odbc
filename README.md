@@ -107,10 +107,24 @@ queries. 4D itself:
 ### Transactions
 
 When a statement fails, 4D may silently end the transaction, depending on the error: what came before is undone, and
-**what comes after is committed at once**, whatever you do later. The driver therefore puts each statement of a manual-commit connection into
-a nested transaction of its own, so that an error undoes that statement only. This costs two more round trips for each
-statement. With `StatementRollback=0` they are saved, and after any error the driver rolls everything back and refuses
-every statement with SQLSTATE `25S03` until you call `SQLEndTran`.
+**what comes after is committed at once**, whatever you do later. The driver therefore puts each statement of a
+transaction into a nested one of its own, so that an error undoes that statement only. This costs two more round trips
+for each statement. With `StatementRollback=0` they are saved, and after any error the driver rolls everything back and
+refuses every statement with SQLSTATE `25S03` until you end the transaction.
+
+It makes no difference whether the transaction comes from manual commit mode or from your own `START TRANSACTION`:
+
+- `SQLEndTran` ends those started in SQL as well, all of them. If you switch to manual commit while one is open, it goes
+  on as the transaction of that mode; switching back commits it.
+- You can nest transactions with `START TRANSACTION`. There the driver cannot protect single statements: an error undoes
+  **all** of them if anything was changed, and everything fails with `25S03` until you call `SQLEndTran` or have sent a
+  `ROLLBACK TRANSACTION` for each `START TRANSACTION`.
+- What is still open when you disconnect is rolled back.
+
+Outside of a transaction, 4D keeps the rows that a statement had changed before it failed. The driver puts `UPDATE`,
+`DELETE`, `INSERT … SELECT` and `INSERT` with several rows into a transaction of their own, so that they change all rows or
+none, also with `StatementRollback=0`. This costs two more round trips. An `INSERT` of one row is sent as it is. With an
+array of parameters each set is a statement of its own; those that succeeded stay.
 
 `CREATE`, `DROP` and `ALTER` are not undone by a rollback. The isolation level is read committed.
 

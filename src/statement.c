@@ -229,72 +229,110 @@ static char *text_with_nulls(const char *sql, const Marks *marks, const Param *p
 	return out.data;
 }
 
-static bool control(Dbc *dbc, Head *head, const char *sql)
+static FOURD_RESULT *execute_and_count(Dbc *dbc, Head *errors, const char *sql, const Param *params, int count)
 {
-	FOURD_RESULT *result = wire_execute(dbc, head, sql, NULL, 0);
+	FOURD_RESULT *result = wire_execute(dbc, errors, sql, params, count);
 
+	dbc->affected = result ? (SQLLEN)fourd_affected_rows(dbc->server) : -1;
+	return result;
+}
+
+/* START, COMMIT and ROLLBACK in the application's own SQL. */
+static FOURD_RESULT *control_transaction(Dbc *dbc, Head *errors, const char *sql)
+{
+	bool commit = first_word_is(sql, "COMMIT"), start = first_word_is(sql, "START");
+	FOURD_RESULT *result;
+
+	if (dbc->transaction_failed && (start || commit)) {
+		diag_add(errors, "25S03", 0, "A statement failed, and the whole transaction was rolled back");
+		if (commit && dbc->depth == 1) { /* as with SQLEndTran, this ends it */
+			dbc->transaction_failed = false;
+			dbc->depth = 0;
+		}
+		return NULL;
+	}
+	result = execute_and_count(dbc, errors, sql, NULL, 0);
+	if (!result) {
+		if (dbc->depth && !dbc->transaction_failed && dbc->was_sent && wire_is_connected(dbc)) {
+			abandon_transaction(dbc, errors);
+		}
+	} else if (start) {
+		dbc->depth++;
+	} else if (dbc->depth && !--dbc->depth) {
+		dbc->transaction_failed = false;
+		if (!settle_transactions(dbc, errors, commit)) {
+			wire_free_result(dbc, result);
+			return NULL;
+		}
+	}
+	/* What an inner one has changed is for the outer one to lose. */
+	return result;
+}
+
+/* Outside of a transaction 4D keeps the rows that a statement had changed
+ * before it failed. One around the statement makes it all or nothing. */
+static FOURD_RESULT *execute_as_a_whole(Dbc *dbc, Head *errors, const char *sql, const Param *params, int count)
+{
+	FOURD_RESULT *result;
+	int code;
+
+	if (!wire_control(dbc, errors, "START TRANSACTION")) {
+		return NULL;
+	}
+	result = execute_and_count(dbc, errors, sql, params, count);
+	if (result && wire_control(dbc, errors, "COMMIT TRANSACTION")) {
+		return result;
+	}
+	code = wire_last_error(dbc);
 	wire_free_result(dbc, result);
-	return result != NULL;
+	if (wire_is_connected(dbc) && !wire_control(dbc, errors, "ROLLBACK TRANSACTION")) {
+		wire_drop(dbc);
+	}
+	dbc->server->error_code = code; /* the one that counts */
+	return NULL;
 }
 
-static bool is_transaction_statement(const char *sql)
-{
-	return first_word_is(sql, "START") || first_word_is(sql, "COMMIT") || first_word_is(sql, "ROLLBACK");
-}
-
-/* In manual commit mode the first statement starts a transaction. A failing
- * statement can end the innermost one without a word, so that a transaction
- * around each statement keeps the others safe, as programs expect. It costs two
- * short requests, which are saved as long as there is nothing to lose.
+/* In manual commit mode the first statement starts a transaction; the
+ * application can also start one in SQL, in either mode. A failing statement can
+ * end the innermost one without a word, so that a transaction around each
+ * statement keeps the others safe, as programs expect. It costs two short
+ * requests, which are saved as long as there is nothing to lose.
  *
  * Not every error ends it: one in the syntax or in a row does not, and the
  * number does not tell. There is no way to ask, and a guess loses data: a COMMIT
  * would end the inner transaction and leave the outer one open. So the doubtful
- * ones are counted, and settle_transactions() ends them with the last. */
+ * ones are counted, and settle_transactions() ends them with the last.
+ *
+ * Where the application nests transactions itself, one COMMIT too many would end
+ * its outer one. So an error there undoes them all: see abandon_transaction(). */
 static FOURD_RESULT *execute_in_transaction(Stmt *s, Head *errors, const char *sql, const Param *params, int count)
 {
 	Dbc *dbc = s->dbc;
 	FOURD_RESULT *result;
-	bool nested = false;
+	bool nested;
 
-	if (!dbc->autocommit && dbc->unsettled && (first_word_is(sql, "COMMIT") || first_word_is(sql, "ROLLBACK"))) {
-		/* The application's own; the statement itself ends the last one. */
-		dbc->unsettled--;
-		if (!settle_transactions(dbc, errors, first_word_is(sql, "COMMIT"))) {
-			return NULL;
-		}
-	}
-	if (dbc->autocommit || is_transaction_statement(sql)) {
-		result = wire_execute(dbc, errors, sql, params, count);
-		dbc->affected = result ? (SQLLEN)fourd_affected_rows(dbc->server) : -1;
-		if (result && !dbc->autocommit) {
-			if (first_word_is(sql, "START")) {
-				if (dbc->in_transaction) {
-					dbc->unsettled++;
-				}
-				dbc->in_transaction = true;
-			} else {
-				dbc->in_transaction = dbc->has_changes = false;
-			}
-			dbc->transaction_failed = false;
-		}
-		return result;
+	if (first_word_is(sql, "START") || first_word_is(sql, "COMMIT") || first_word_is(sql, "ROLLBACK")) {
+		return control_transaction(dbc, errors, sql);
 	}
 	if (dbc->transaction_failed) {
-		diag_add(errors, "25S03", 0, "A statement failed, and the whole transaction was rolled back; call SQLEndTran");
+		diag_add(errors, "25S03", 0,
+			"A statement failed, and the whole transaction was rolled back; end it with SQLEndTran or a ROLLBACK for each START");
 		return NULL;
 	}
-	if (!dbc->in_transaction || (dbc->has_changes && dbc->settings.statement_rollback)) {
-		nested = dbc->in_transaction;
-		if (!control(dbc, errors, "START TRANSACTION")) {
+	if (!dbc->depth && dbc->autocommit) {
+		return changes_many_rows(sql) ? execute_as_a_whole(dbc, errors, sql, params, count)
+			: execute_and_count(dbc, errors, sql, params, count);
+	}
+	nested = dbc->depth == 1 && dbc->has_changes && dbc->settings.statement_rollback;
+	if (!dbc->depth || nested) {
+		if (!wire_control(dbc, errors, "START TRANSACTION")) {
 			return NULL;
 		}
-		dbc->in_transaction = true;
+		dbc->depth = 1;
 	}
-	result = wire_execute(dbc, errors, sql, params, count);
-	dbc->affected = result ? (SQLLEN)fourd_affected_rows(dbc->server) : -1;
+	result = execute_and_count(dbc, errors, sql, params, count);
 	if (result) {
-		if (nested && !control(dbc, errors, "COMMIT TRANSACTION")) {
+		if (nested && !wire_control(dbc, errors, "COMMIT TRANSACTION")) {
 			if (wire_is_connected(dbc)) {
 				dbc->unsettled++;
 			}
@@ -331,7 +369,7 @@ static FOURD_RESULT *send_statement(Stmt *s, const char *sql, Param *params, int
 		code = wire_last_error(s->dbc);
 		/* 4D does not convert between text and numbers. A program that sends
 		 * every value as text gets a second chance. */
-		if (code == 1108 || code == 1111 || code == 1124) {
+		if ((code == 1108 || code == 1111 || code == 1124) && !s->dbc->transaction_failed) {
 			for (i = 0; i < count; i++) {
 				Param number;
 
@@ -636,6 +674,17 @@ static SQLRETURN run(Stmt *s)
 			}
 			failed += !SQL_SUCCEEDED(rc);
 			result = SQL_SUCCESS_WITH_INFO;
+		}
+		if (!SQL_SUCCEEDED(rc) && s->dbc->transaction_failed) { /* the sets before it are undone, too */
+			SQLULEN other;
+
+			for (other = 0; s->marks.count && status && other < sets; other++) {
+				if (status[other] != SQL_PARAM_UNUSED || other > row) {
+					status[other] = other > row ? SQL_PARAM_UNUSED : SQL_PARAM_ERROR;
+				}
+			}
+			s->row_count = -1;
+			return SQL_ERROR;
 		}
 		if (!SQL_SUCCEEDED(rc) && !wire_is_connected(s->dbc)) {
 			for (row++; s->marks.count && status && row < sets; row++) {

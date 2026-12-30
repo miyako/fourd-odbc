@@ -1272,6 +1272,266 @@ static void test_transactions(void)
 	close_all();
 }
 
+/* Those that the application starts in SQL, and statements outside of any */
+static void autocommit(SQLUINTEGER on)
+{
+	OKD(SQLSetConnectAttrW(dbc, SQL_ATTR_AUTOCOMMIT, (SQLPOINTER)(uintptr_t)on, 0));
+}
+
+/* What is stored, whatever may still be open. */
+static const char *stored(const char *sql)
+{
+	OK(run("ROLLBACK TRANSACTION"));
+	OK(run("ROLLBACK TRANSACTION"));
+	OK(run("ROLLBACK TRANSACTION"));
+	return rows(sql);
+}
+
+#define IDS "SELECT id FROM odbc_sql ORDER BY id"
+#define CLEAN() OK(run("DELETE FROM odbc_sql WHERE id > 1"))
+
+static void test_sql_transactions(void)
+{
+	static const struct { const char *sql, *state; } bad[] = {
+		{"INSERT INTO odbc_sql VALUES (1)", "23000"}, /* ends 4D's transaction */
+		{"SELEC nothing", "42000"}, /* leaves it open */
+	};
+	int i;
+
+	if (!open_all("")) {
+		return;
+	}
+	table("odbc_sql", "id INT32 NOT NULL, PRIMARY KEY (id)");
+	OK(run("INSERT INTO odbc_sql VALUES (1)"));
+	for (i = 0; i < 2; i++) {
+		/* an error undoes that statement only */
+		OK(run("-- by hand\n/* START */ start transaction"));
+		OK(run("INSERT INTO odbc_sql VALUES (5)"));
+		FAILS(bad[i].state, run(bad[i].sql));
+		OK(run("INSERT INTO odbc_sql VALUES (6)"));
+		OK(run("ROLLBACK TRANSACTION"));
+		STR(stored(IDS), "1");
+		OK(run("START TRANSACTION"));
+		OK(run("INSERT INTO odbc_sql VALUES (5)"));
+		FAILS(bad[i].state, run(bad[i].sql));
+		OK(run("INSERT INTO odbc_sql VALUES (6)"));
+		OK(run("COMMIT TRANSACTION"));
+		STR(stored(IDS), "1;5;6");
+		CLEAN();
+		/* also as the first statement in it */
+		OK(run("START TRANSACTION"));
+		FAILS(bad[i].state, run(bad[i].sql));
+		OK(run("INSERT INTO odbc_sql VALUES (5)"));
+		OK(run("ROLLBACK TRANSACTION"));
+		STR(stored(IDS), "1");
+		/* the only work so far was done in an inner one */
+		OK(run("START TRANSACTION"));
+		OK(run("START TRANSACTION"));
+		OK(run("INSERT INTO odbc_sql VALUES (5)"));
+		OK(run("COMMIT TRANSACTION"));
+		FAILS(bad[i].state, run(bad[i].sql));
+		OK(run("INSERT INTO odbc_sql VALUES (6)"));
+		OK(run("COMMIT TRANSACTION"));
+		STR(stored(IDS), "1;5;6");
+		CLEAN();
+		/* in an inner one with something to lose it undoes them all, and the driver insists on that */
+		OK(run("START TRANSACTION"));
+		OK(run("INSERT INTO odbc_sql VALUES (5)"));
+		OK(run("START TRANSACTION"));
+		OK(run("INSERT INTO odbc_sql VALUES (6)"));
+		FAILS(bad[i].state, run(bad[i].sql));
+		FAILS("25S03", run("INSERT INTO odbc_sql VALUES (7)"));
+		FAILS("25S03", run("START TRANSACTION"));
+		FAILS("25S03", run("COMMIT TRANSACTION"));
+		OK(run("ROLLBACK TRANSACTION"));
+		FAILS("25S03", run("INSERT INTO odbc_sql VALUES (7)"));
+		FAILS("25S03", run("COMMIT TRANSACTION"));
+		STR(stored(IDS), "1");
+		/* and there is nothing to undo as long as nothing was changed */
+		OK(run("START TRANSACTION"));
+		OK(run("START TRANSACTION"));
+		FAILS(bad[i].state, run(bad[i].sql));
+		OK(run("INSERT INTO odbc_sql VALUES (5)"));
+		OK(run("ROLLBACK TRANSACTION"));
+		OK(run("INSERT INTO odbc_sql VALUES (6)"));
+		OK(run("COMMIT TRANSACTION"));
+		STR(stored(IDS), "1;6");
+		CLEAN();
+	}
+
+	/* one within the other */
+	OK(run("START TRANSACTION"));
+	OK(run("INSERT INTO odbc_sql VALUES (5)"));
+	OK(run("START TRANSACTION"));
+	OK(run("INSERT INTO odbc_sql VALUES (6)"));
+	OK(run("ROLLBACK TRANSACTION"));
+	OK(run("START TRANSACTION"));
+	OK(run("INSERT INTO odbc_sql VALUES (7)"));
+	OK(run("COMMIT TRANSACTION"));
+	OK(run("INSERT INTO odbc_sql VALUES (8)"));
+	OK(run("COMMIT TRANSACTION"));
+	STR(stored(IDS), "1;5;7;8");
+	CLEAN();
+
+	/* SQLEndTran ends those of SQL as well, all of them */
+	OK(run("START TRANSACTION"));
+	OK(run("INSERT INTO odbc_sql VALUES (5)"));
+	FAILS("42000", run("SELEC nothing"));
+	OK(run("START TRANSACTION"));
+	OK(run("INSERT INTO odbc_sql VALUES (6)"));
+	OKD(SQLEndTran(SQL_HANDLE_DBC, dbc, SQL_COMMIT));
+	STR(stored(IDS), "1;5;6");
+	CLEAN();
+	OK(run("START TRANSACTION"));
+	OK(run("INSERT INTO odbc_sql VALUES (5)"));
+	OKD(SQLEndTran(SQL_HANDLE_DBC, dbc, SQL_ROLLBACK));
+	OK(run("COMMIT TRANSACTION"));
+	STR(stored(IDS), "1");
+
+	/* Manual commit from here on belongs to the one that is open */
+	OK(run("START TRANSACTION"));
+	OK(run("INSERT INTO odbc_sql VALUES (5)"));
+	autocommit(SQL_AUTOCOMMIT_ON); /* no change, so nothing is committed */
+	autocommit(SQL_AUTOCOMMIT_OFF);
+	OK(run("INSERT INTO odbc_sql VALUES (6)"));
+	OKD(SQLEndTran(SQL_HANDLE_DBC, dbc, SQL_ROLLBACK));
+	autocommit(SQL_AUTOCOMMIT_ON);
+	STR(stored(IDS), "1");
+	OK(run("START TRANSACTION"));
+	OK(run("INSERT INTO odbc_sql VALUES (5)"));
+	autocommit(SQL_AUTOCOMMIT_OFF);
+	OK(run("INSERT INTO odbc_sql VALUES (6)"));
+	autocommit(SQL_AUTOCOMMIT_ON); /* commits */
+	STR(stored(IDS), "1;5;6");
+	CLEAN();
+
+	/* nested by the application in manual commit mode */
+	autocommit(SQL_AUTOCOMMIT_OFF);
+	OK(run("INSERT INTO odbc_sql VALUES (5)"));
+	OK(run("START TRANSACTION"));
+	OK(run("INSERT INTO odbc_sql VALUES (6)"));
+	OK(run("ROLLBACK TRANSACTION"));
+	OK(run("INSERT INTO odbc_sql VALUES (7)"));
+	OKD(SQLEndTran(SQL_HANDLE_DBC, dbc, SQL_COMMIT));
+	OK(run("INSERT INTO odbc_sql VALUES (8)"));
+	OK(run("START TRANSACTION"));
+	OK(run("COMMIT TRANSACTION"));
+	OKD(SQLEndTran(SQL_HANDLE_DBC, dbc, SQL_ROLLBACK));
+	autocommit(SQL_AUTOCOMMIT_ON);
+	STR(stored(IDS), "1;5;7");
+	CLEAN();
+
+	/* what is open at the end is not stored */
+	OK(run("START TRANSACTION"));
+	OK(run("INSERT INTO odbc_sql VALUES (5)"));
+	close_all();
+
+	if (!open_all("StatementRollback=0;")) {
+		return;
+	}
+	STR(stored(IDS), "1");
+	OK(run("START TRANSACTION"));
+	OK(run("INSERT INTO odbc_sql VALUES (5)"));
+	FAILS("42000", run("SELEC nothing"));
+	FAILS("25S03", run("INSERT INTO odbc_sql VALUES (6)"));
+	FAILS("25S03", run("COMMIT TRANSACTION"));
+	STR(stored(IDS), "1");
+	OK(run("DROP TABLE odbc_sql"));
+	close_all();
+}
+
+/* 4D keeps the rows that a statement had changed before it failed. */
+static void test_all_or_nothing(void)
+{
+#define VALUES "SELECT v FROM odbc_all ORDER BY id"
+	SQLINTEGER numbers[3] = {100, 200, 300}, above[3] = {4, 0, 4};
+	SQLUSMALLINT status[3];
+	SQLLEN count;
+	int i;
+
+	if (!open_all("")) {
+		return;
+	}
+	table("odbc_all", "id INT32 NOT NULL, n INT32, v INT32, PRIMARY KEY (id)");
+	OK(run("INSERT INTO odbc_all VALUES (1, 1, 7)"));
+	OK(run("INSERT INTO odbc_all VALUES (2, 2, 7)"));
+	OK(run("INSERT INTO odbc_all VALUES (3, 0, 7)"));
+	OK(run("INSERT INTO odbc_all VALUES (4, 5, 7)"));
+	FAILS("22012", run("UPDATE odbc_all SET v = 100 / n"));
+	STR(rows(VALUES), "7;7;7;7");
+	FAILS("22012", run("/* all */ update odbc_all SET v = 100 / n"));
+	STR(rows(VALUES), "7;7;7;7");
+	OK(run("UPDATE odbc_all SET v = 8 WHERE id < 3"));
+	OK(SQLRowCount(st, &count)); /* of the UPDATE, not of what the driver sends around it */
+	EQ(count, 2);
+	EQ(run("UPDATE odbc_all SET v = 8 WHERE id < 0"), SQL_NO_DATA);
+	OK(run("ROLLBACK TRANSACTION")); /* it was committed */
+	STR(rows(VALUES), "8;8;7;7");
+
+	/* A single row needs no transaction, whatever its text says; the recording shows that there is none */
+	table("odbc_copy", "id INT32 NOT NULL, [select] VARCHAR(40), PRIMARY KEY (id)");
+	OK(run("INSERT INTO odbc_copy (id, [select]) VALUES (1, '(SELECT 1), (2)') -- SELECT"));
+	STR(rows("SELECT * FROM odbc_copy"), "1|(SELECT 1), (2)");
+	table("odbc_copy", "id INT32 NOT NULL, PRIMARY KEY (id)");
+	CHECK(run("INSERT INTO odbc_copy (id) SELECT v FROM odbc_all") == SQL_ERROR);
+	STR(rows("SELECT id FROM odbc_copy ORDER BY id"), "");
+	CHECK(run("INSERT INTO odbc_copy VALUES (1), (2), (1)") == SQL_ERROR);
+	STR(rows("SELECT id FROM odbc_copy ORDER BY id"), "");
+	OK(run("INSERT INTO odbc_copy (id) (SELECT id FROM odbc_all)"));
+	OK(SQLRowCount(st, &count));
+	EQ(count, 4);
+	OK(run("INSERT INTO odbc_copy VALUES (5), (6)"));
+	OK(run("DELETE FROM odbc_copy WHERE id > 1"));
+	OK(run("ROLLBACK TRANSACTION"));
+	STR(rows("SELECT id FROM odbc_copy ORDER BY id"), "1");
+
+	/* Each set of parameters is a statement of its own */
+	OK(SQLBindParameter(st, 1, SQL_PARAM_INPUT, SQL_C_SLONG, SQL_INTEGER, 0, 0, numbers, 0, NULL));
+	OK(SQLBindParameter(st, 2, SQL_PARAM_INPUT, SQL_C_SLONG, SQL_INTEGER, 0, 0, above, 0, NULL));
+	OK(SQLSetStmtAttrW(st, SQL_ATTR_PARAMSET_SIZE, (SQLPOINTER)3, 0));
+	OK(SQLSetStmtAttrW(st, SQL_ATTR_PARAM_STATUS_PTR, status, 0));
+	above[0] = above[2] = 3;
+	EQ(run("UPDATE odbc_all SET v = ? / n WHERE id > ?"), SQL_SUCCESS_WITH_INFO);
+	STR(state_of(SQL_HANDLE_STMT, st), "22012");
+	CHECK(status[0] == SQL_PARAM_SUCCESS && status[1] == SQL_PARAM_ERROR && status[2] == SQL_PARAM_SUCCESS);
+	OK(SQLRowCount(st, &count));
+	EQ(count, 2);
+	SQLFreeStmt(st, SQL_CLOSE);
+	OK(SQLSetStmtAttrW(st, SQL_ATTR_PARAMSET_SIZE, (SQLPOINTER)1, 0));
+	SQLFreeStmt(st, SQL_RESET_PARAMS);
+	STR(rows(VALUES), "8;8;7;60");
+
+	/* In a transaction of SQL: the failing set only, or all if it is an inner one */
+	for (i = 1; i <= 2; i++) {
+		int level;
+
+		OK(run("START TRANSACTION"));
+		OK(run("UPDATE odbc_all SET v = 9 WHERE id = 1"));
+		for (level = 1; level < i; level++) {
+			OK(run("START TRANSACTION"));
+		}
+		SQLFreeStmt(st, SQL_CLOSE);
+		OK(SQLBindParameter(st, 1, SQL_PARAM_INPUT, SQL_C_SLONG, SQL_INTEGER, 0, 0, numbers, 0, NULL));
+		OK(SQLBindParameter(st, 2, SQL_PARAM_INPUT, SQL_C_SLONG, SQL_INTEGER, 0, 0, above, 0, NULL));
+		OK(SQLSetStmtAttrW(st, SQL_ATTR_PARAMSET_SIZE, (SQLPOINTER)3, 0));
+		EQ(run("UPDATE odbc_all SET v = ? / n WHERE id > ?"), i == 1 ? SQL_SUCCESS_WITH_INFO : SQL_ERROR);
+		STR(state_of(SQL_HANDLE_STMT, st), "22012");
+		EQ(status[0], i == 1 ? SQL_PARAM_SUCCESS : SQL_PARAM_ERROR); /* undone with the rest */
+		EQ(status[1], SQL_PARAM_ERROR);
+		EQ(status[2], i == 1 ? SQL_PARAM_SUCCESS : SQL_PARAM_UNUSED);
+		SQLFreeStmt(st, SQL_CLOSE);
+		OK(SQLSetStmtAttrW(st, SQL_ATTR_PARAMSET_SIZE, (SQLPOINTER)1, 0));
+		SQLFreeStmt(st, SQL_RESET_PARAMS);
+		if (i == 1) {
+			OK(run("COMMIT TRANSACTION"));
+		}
+		STR(stored(VALUES), "9;8;7;60");
+	}
+	OK(run("DROP TABLE odbc_copy"));
+	OK(run("DROP TABLE odbc_all"));
+	close_all();
+}
+
 /* ------------------------------------------------------------------------ */
 /* Catalogue and functions                                                  */
 /* ------------------------------------------------------------------------ */
@@ -1702,7 +1962,8 @@ static const struct {
 	{"escapes", test_escapes, false}, {"handles", test_handles, false}, {"connect", test_connect, false},
 	{"types", test_types, false}, {"objects", test_objects, false}, {"conversions", test_conversions, false},
 	{"parameters", test_parameters, false}, {"late_data", test_late_data, false}, {"large", test_large, false},
-	{"arrays", test_arrays, false}, {"transactions", test_transactions, false}, {"catalog", test_catalog, false},
+	{"arrays", test_arrays, false}, {"transactions", test_transactions, false}, {"sql_transactions", test_sql_transactions, false},
+	{"all_or_nothing", test_all_or_nothing, false}, {"catalog", test_catalog, false},
 	{"functions", test_functions, false}, {"statements", test_statements, false}, {"lost", test_lost, false},
 	{"tls", test_tls, true},
 };

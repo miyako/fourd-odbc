@@ -177,11 +177,11 @@ struct Dbc {
 	int width;
 	bool width_is_known;
 	bool autocommit, metadata_id;
-	/* Manual commit. See execute_in_transaction(). */
-	bool in_transaction;
+	/* Transactions, however they were started. See execute_in_transaction(). */
+	unsigned int depth; /* as the application sees it: more than 1 if it nests them itself */
 	unsigned int unsettled; /* nested transactions that may or may not be open */
 	bool has_changes; /* there is something to lose */
-	bool transaction_failed; /* rolled back, and nobody was told by SQLEndTran yet */
+	bool transaction_failed; /* all is rolled back, and the application has not ended it yet */
 	SQLLEN affected; /* rows changed by the application's last statement */
 	bool was_sent; /* the last statement reached the server */
 	SQLUINTEGER login_timeout, connection_timeout;
@@ -319,6 +319,8 @@ int wire_next_row(Dbc *dbc, Head *head, FOURD_RESULT *result);
 void wire_free_result(Dbc *dbc, FOURD_RESULT *result);
 void wire_set_read_timeout(Dbc *dbc);
 int wire_last_error(Dbc *dbc);
+void wire_drop(Dbc *dbc); /* 4D rolls back whatever is open */
+bool wire_control(Dbc *dbc, Head *head, const char *sql);
 
 /* ---- connect.c ---- */
 void settings_free(Settings *settings);
@@ -351,6 +353,7 @@ Marks find_marks(const char *sql);
 bool is_select(const char *sql);
 bool first_word_is(const char *sql, const char *word);
 bool contains_word(const char *sql, const char *word); /* outside parentheses */
+bool changes_many_rows(const char *sql); /* UPDATE, DELETE, INSERT of more than one row */
 bool has_result_set(const char *sql); /* could have one */
 char *limit_rows(const char *sql, unsigned long limit); /* NULL if not possible */
 
