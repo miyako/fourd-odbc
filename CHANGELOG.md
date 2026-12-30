@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - A transaction started with `START TRANSACTION` in SQL is as safe as one of manual commit mode. After an error 4D could
   silently end it: what followed was stored at once and could not be rolled back.

@@ -127,6 +127,10 @@ Outside of a transaction, 4D keeps the rows that a statement had changed before 
 none, also with `StatementRollback=0`. This costs two more round trips. An `INSERT` of one row is sent as it is. With an
 array of parameters each set is a statement of its own; those that succeeded stay.
 
+4D 21.2 has a fault to know about: if an insert fails because of a duplicate key and is rolled back, 4D can go on refusing
+that key as a duplicate (error 1248) even when the row that had it is deleted, for all connections. This can happen after
+an error in a transaction, and with an `INSERT` of several rows.
+
 `CREATE`, `DROP` and `ALTER` are not undone by a rollback. The isolation level is read committed.
 
 ## Errors
