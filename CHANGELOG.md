@@ -9,8 +9,9 @@
 
 **Changes in behaviour**
 
-- `SQLEndTran` and switching from manual to auto-commit end transactions started in SQL, nested ones included. Setting
-  auto-commit when it is on already commits nothing.
+- `SQLEndTran` and switching from manual to auto-commit end transactions started in SQL, nested ones included. (On
+  Windows the driver manager does not pass `SQLEndTran` on in auto-commit mode; use `COMMIT TRANSACTION` in SQL there.)
+  Setting auto-commit when it is on already commits nothing.
 - In manual commit mode `COMMIT` and `ROLLBACK` in SQL end one level, no longer all of them, if you nested transactions
   with `START TRANSACTION`.
 - An error in a nested transaction undoes the outer ones, too, if anything was changed. Statements, `START` and `COMMIT`

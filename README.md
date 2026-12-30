@@ -115,7 +115,8 @@ refuses every statement with SQLSTATE `25S03` until you end the transaction.
 It makes no difference whether the transaction comes from manual commit mode or from your own `START TRANSACTION`:
 
 - `SQLEndTran` ends those started in SQL as well, all of them. If you switch to manual commit while one is open, it goes
-  on as the transaction of that mode; switching back commits it.
+  on as the transaction of that mode; switching back commits it. On Windows the driver manager keeps `SQLEndTran` to itself in auto-commit mode and
+  reports success, so there end with `COMMIT TRANSACTION` or `ROLLBACK TRANSACTION` in SQL what you started in SQL.
 - You can nest transactions with `START TRANSACTION`. There the driver cannot protect single statements: an error undoes
   **all** of them if anything was changed, and everything fails with `25S03` until you call `SQLEndTran` or have sent a
   `ROLLBACK TRANSACTION` for each `START TRANSACTION`.

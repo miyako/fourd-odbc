@@ -1373,21 +1373,6 @@ static void test_sql_transactions(void)
 	STR(stored(IDS), "1;5;7;8");
 	CLEAN();
 
-	/* SQLEndTran ends those of SQL as well, all of them */
-	OK(run("START TRANSACTION"));
-	OK(run("INSERT INTO odbc_sql VALUES (5)"));
-	FAILS("42000", run("SELEC nothing"));
-	OK(run("START TRANSACTION"));
-	OK(run("INSERT INTO odbc_sql VALUES (6)"));
-	OKD(SQLEndTran(SQL_HANDLE_DBC, dbc, SQL_COMMIT));
-	STR(stored(IDS), "1;5;6");
-	CLEAN();
-	OK(run("START TRANSACTION"));
-	OK(run("INSERT INTO odbc_sql VALUES (5)"));
-	OKD(SQLEndTran(SQL_HANDLE_DBC, dbc, SQL_ROLLBACK));
-	OK(run("COMMIT TRANSACTION"));
-	STR(stored(IDS), "1");
-
 	/* Manual commit from here on belongs to the one that is open */
 	OK(run("START TRANSACTION"));
 	OK(run("INSERT INTO odbc_sql VALUES (5)"));
@@ -1435,6 +1420,33 @@ static void test_sql_transactions(void)
 	FAILS("42000", run("SELEC nothing"));
 	FAILS("25S03", run("INSERT INTO odbc_sql VALUES (6)"));
 	FAILS("25S03", run("COMMIT TRANSACTION"));
+	STR(stored(IDS), "1");
+	OK(run("DROP TABLE odbc_sql"));
+	close_all();
+}
+
+/* Not through the driver manager of Windows: in auto-commit mode it says that
+ * SQLEndTran has succeeded, and does not tell the driver. */
+static void test_sql_end_tran(void)
+{
+	if (!open_all("")) {
+		return;
+	}
+	table("odbc_sql", "id INT32 NOT NULL, PRIMARY KEY (id)");
+	OK(run("INSERT INTO odbc_sql VALUES (1)"));
+	/* SQLEndTran ends those of SQL as well, all of them */
+	OK(run("START TRANSACTION"));
+	OK(run("INSERT INTO odbc_sql VALUES (5)"));
+	FAILS("42000", run("SELEC nothing"));
+	OK(run("START TRANSACTION"));
+	OK(run("INSERT INTO odbc_sql VALUES (6)"));
+	OKD(SQLEndTran(SQL_HANDLE_DBC, dbc, SQL_COMMIT));
+	STR(stored(IDS), "1;5;6");
+	CLEAN();
+	OK(run("START TRANSACTION"));
+	OK(run("INSERT INTO odbc_sql VALUES (5)"));
+	OKD(SQLEndTran(SQL_HANDLE_DBC, dbc, SQL_ROLLBACK));
+	OK(run("COMMIT TRANSACTION"));
 	STR(stored(IDS), "1");
 	OK(run("DROP TABLE odbc_sql"));
 	close_all();
@@ -1963,6 +1975,7 @@ static const struct {
 	{"types", test_types, false}, {"objects", test_objects, false}, {"conversions", test_conversions, false},
 	{"parameters", test_parameters, false}, {"late_data", test_late_data, false}, {"large", test_large, false},
 	{"arrays", test_arrays, false}, {"transactions", test_transactions, false}, {"sql_transactions", test_sql_transactions, false},
+	{"sql_end_tran", test_sql_end_tran, false},
 	{"all_or_nothing", test_all_or_nothing, false}, {"catalog", test_catalog, false},
 	{"functions", test_functions, false}, {"statements", test_statements, false}, {"lost", test_lost, false},
 	{"tls", test_tls, true},
