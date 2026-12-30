@@ -146,7 +146,7 @@ From PDO_4D (tested against 4D 21.2) and tabularis-4d. Confirm each point agains
 - After an insert that failed for a duplicate key and was rolled back, 4D 21.2 can refuse that key (1248) even once the row is deleted, on every connection (reproduced with `START`, the duplicate, `ROLLBACK`, `DELETE`, `INSERT`). Without the rollback it does not happen.
 - `INSERT … SELECT` whose selected expression fails, as `100 / n` with `n = 0`, crashes the 4D 21.2 server (found by a sibling project).
 - A server has one database; there is no `USE`.
-- Rolling back the first record a table ever had leaves the table unreadable (4D 21.2; a server error, 1220).
+- If the first record a table ever had is read inside the transaction that added it, and then rolled back, 4D cannot read the table (error 1220) until another record is added (21.2, 21.3 LTS, 21 R5). Without the read it is fine.
 - A `UNIQUE` column in a table without a primary key rejects every insert with 1248; `PRIMARY KEY` works.
 - DDL locks the schema: parallel DDL fails with 1208 or 1167.
 - Not parsed: `UNION`, `TOP`, `SELECT` without `FROM`, `T.*`, `NATURAL JOIN`, `!=`, `||`, `+` on text, `ORDER BY` an alias or expression, `SELECT NULL`, `{fn}`, `{t}`, `{escape}`, `SAVEPOINT`.
